@@ -34,7 +34,31 @@ npm run dev               # http://localhost:3000
 
 ---
 
-## 二、API
+## 二、设计判断（对照参考竞品）
+
+题目给的 BetterMe Quiz Funnel（`betterme-pilates.com/first-page-brand-palette?flow=2117`）是一套配置化漏斗：落地页选年龄 → 49 屏问卷（约 34 道题 + 14 屏信任背书 + 加载页）→ 计算 BMI 档案与"示意曲线" → email / name / progress-graph 门槛 → checkout → signup → 追加销售 → 下载。**营销屏不属于后端基础设施**，真正值得搬到服务端的是它的数据流与不确定性处理方式，于是做了五处自认为更合理的判断：
+
+| 竞品做法 | 我们的判断 | 可验证证据 |
+|---|---|---|
+| 曲线标注 "non-customized illustration"，用一句免责声明带过不确定性 | 用**贝叶斯共轭更新**把 "results may vary" 变成可计算的后验分布与置信带 | 会员 `GET /result` 的 `explain`、`projection[].lowerKg / upperKg`；`bayesian-rate.test.ts` |
+| 问卷答案只用于生成最终计划，过程不可追溯 | append-only 步骤事件 + 可回放时间线 | `GET .../timeline` 的 `consistent`、`assessment_step_events` 表 |
+| 结果是一次性黑箱数字 | 算法版本 + 输入快照 + 输入指纹 + 解释链随结果落库，可复算、可审计 | `algorithm_version` / `input_snapshot` / `input_hash` / `bayes_explain` |
+| 付费前后靠页面控制显示 | 服务端字段级白名单，并把被锁字段清单写进响应与独立策略接口 | `policyVersion` / `lockedFields`、`GET .../access` |
+| 49 屏硬编码流程 | 服务端下发流程定义与条件规则，新增步骤不必改接口 | `GET /api/assessment/flow` |
+
+**贝叶斯评估算法**：把未知量 r = 每周体重变化速率（kg/周）视为随机变量，先验 r ~ N(0.5, 0.2²)；年龄、BMI 分档、运动频率、目标幅度、性别 5 条协变量作为带噪似然观测 xᵢ ~ N(r, σᵢ²)，正态-正态共轭解析更新：
+
+```
+λ_post = λ₀ + Σλᵢ        μ_post = (λ₀μ₀ + Σλᵢxᵢ) / λ_post        σ_post = 1/√λ_post
+```
+
+决策取后验单侧下分位数 μ_post − 1.645σ_post（宁可保守也不夸大效果），再限幅到 `[minWeeklyRateKg, maxWeeklyRateKg]` 并封顶 52 周；逐周曲线同时给出保守主预测、后验均值与置信带。先验与证据映射为人群经验启发式、非临床结论，免责声明随 `explain` 返回。**这是与竞品"示意曲线"最关键的分歧：不确定性不是免责声明，而是可计算、可落库、可测试的中间量。**
+
+**双层幂等**：`/pay` 的业务级 `eventId` 保证同一订单不重复授权；写接口的 `Idempotency-Key` 请求头 + 请求体指纹保证 HTTP 重放返回首次响应，同 key 换请求体显式返回 `40904`。一个管订单，一个管请求，互补而非重复。
+
+---
+
+## 三、API
 
 成功响应 `{ "code": 0, "message": "ok", "result": ... }`；失败 `{ "code": <5位错误码>, "message": "...", "details"?: {...} }`。
 
@@ -45,10 +69,15 @@ npm run dev               # http://localhost:3000
 | `POST /api/assessment/sessions/:id/steps` | 分步增量保存，字段级合并 + 乐观锁 | 200 | 400 / 404 / 409 |
 | `POST /api/assessment/sessions/:id/assessment` | 服务端计算并持久化完整结果 | 200 | 400 / 404 / 409 |
 | `GET /api/assessment/sessions/:id/result` | 按订阅状态返回脱敏或完整结果 | 200 | 404 / 409 |
+| `GET /api/assessment/sessions/:id/timeline` | 步骤事件流、重放档案与 `consistent` 结论 | 200 | 400 / 404 |
+| `GET /api/assessment/sessions/:id/access` | 字段级脱敏策略自证（不含结果数据） | 200 | 400 / 404 |
+| `GET /api/assessment/flow` | 服务端流程定义与条件规则 | 200 | — |
 | `POST /pay` | 模拟支付回调，事务内写流水并激活订阅 | 200 | 400 / 402 / 404 / 409 |
 | `GET /health`、`GET /docs` | 健康检查、Swagger UI | 200 | — |
 
-错误码：`40000` 参数不合法、`40001` 步骤业务规则、`40201` 支付校验失败、`40401` 会话不存在、`40901` 状态不允许、`40902` 未评估、`40903` 并发版本冲突、`50000` 内部错误。
+写接口（`POST /steps`、`POST /pay`）支持 `Idempotency-Key` 请求头；命中返回缓存响应，同 key 换请求体返回 `40904`。`/progress` 附带 `allowedTransitions` 与 `stateMachineVersion`，`/result` 的 teaser 附带 `policyVersion` 与 `lockedFields`。
+
+错误码：`40000` 参数不合法、`40001` 步骤业务规则、`40201` 支付校验失败、`40401` 会话不存在、`40901` 状态不允许、`40902` 未评估、`40903` 并发版本冲突、`40904` 幂等键冲突、`50000` 内部错误。
 
 ### 可重放 cURL 全流程
 
@@ -72,6 +101,22 @@ curl -s "$BASE/api/assessment/sessions/$SID/result?$SC"                     # �
 
 `eventId` 为幂等键，重复调用返回 `replayed: true` 且不改变到期时间。`POST /pay` 要求会话已评估（否则 409），金额固定 9900 分 = ¥99。
 
+### 设计亮点接口可直接重放
+
+```bash
+curl -s "$BASE/api/assessment/flow?$SC"                              # 流程定义与条件规则
+curl -s "$BASE/api/assessment/sessions/$SID/timeline?$SC"             # 事件流 + 重放一致性
+curl -s "$BASE/api/assessment/sessions/$SID/access?$SC"                # 被锁字段清单（不含数据）
+curl -s "$BASE/api/assessment/sessions/demo-paid-session/result?$SC" | node -pe \
+  "const r=JSON.parse(require('fs').readFileSync(0,'utf8')).result; JSON.stringify({algorithmVersion:r.algorithmVersion,prior:r.explain.prior,posterior:r.explain.posterior,clampedTo:r.explain.decision.clampedTo,firstPoint:r.projection[0]},null,2)"
+
+# 请求级幂等：同一 key 两次调用返回完全相同的响应，version 只递增一次
+curl -s -X POST "$BASE/api/assessment/sessions/$SID/steps?$SC" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: replay-demo-1' -d '{"step":"activity","data":{"activityFrequency":"active"}}'
+curl -s -X POST "$BASE/api/assessment/sessions/$SID/steps?$SC" -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: replay-demo-1' -d '{"step":"activity","data":{"activityFrequency":"active"}}'
+```
+
 ### 付费前后直接对比
 
 ```bash
@@ -82,9 +127,9 @@ curl -s "$BASE/api/assessment/sessions/demo-paid-session/result?$SC"
 
 ---
 
-## 三、数据库 Schema 图
+## 四、数据库 Schema 图
 
-表结构唯一真相：[001_init.sql](server/scripts/prod/migrations/001_init.sql)。
+表结构唯一真相：[001_init.sql](server/scripts/prod/migrations/001_init.sql) 与增量 [002_innovations.sql](server/scripts/prod/migrations/002_innovations.sql)。
 
 ```mermaid
 erDiagram
@@ -92,11 +137,14 @@ erDiagram
   ASSESSMENT_SESSIONS ||--o| ASSESSMENT_RESULTS : produces
   ASSESSMENT_SESSIONS ||--o| SUBSCRIPTIONS : grants
   ASSESSMENT_SESSIONS ||--o{ PAYMENT_EVENTS : logs
+  ASSESSMENT_SESSIONS ||--o{ ASSESSMENT_STEP_EVENTS : replays
   ASSESSMENT_SESSIONS { text id PK  text status  text current_step  int version  bigint created_at  bigint updated_at }
   ASSESSMENT_PROFILES { text session_id PK_FK  text gender  text goal  int age  numeric height_cm  numeric weight_kg  numeric target_weight_kg  text activity_frequency  bigint updated_at }
-  ASSESSMENT_RESULTS { text session_id PK_FK  numeric bmi  text bmi_category  int daily_calories  numeric weekly_rate_kg  bigint target_date  jsonb projection  bigint computed_at }
+  ASSESSMENT_RESULTS { text session_id PK_FK  numeric bmi  text bmi_category  int daily_calories  numeric weekly_rate_kg  bigint target_date  jsonb projection  bigint computed_at  text algorithm_version  jsonb input_snapshot  text input_hash  jsonb bayes_explain }
+  ASSESSMENT_STEP_EVENTS { text event_id PK  text session_id FK  text step  jsonb payload  int version  bigint received_at }
   SUBSCRIPTIONS { text session_id PK_FK  text status  bigint started_at  bigint expires_at  bigint created_at  bigint updated_at }
   PAYMENT_EVENTS { text event_id PK  text session_id FK  int amount_cents  text currency  text status  bigint created_at }
+  IDEMPOTENCY_RECORDS { text key PK  text endpoint  text request_fingerprint  int status_code  jsonb response  bigint created_at }
 ```
 
 - **状态机 + 乐观锁**：`draft → in_progress → computed`，`version` 条件更新挡并发覆盖；结果只落库一次。
@@ -105,15 +153,19 @@ erDiagram
 - **金额与时间戳**：整数分 `amount_cents`、Unix 毫秒 `BIGINT`，避免浮点与时区误差。
 - **脱敏在服务端**：完整 `projection` 只存一份；非会员响应由 `TeaserResultSchema` 白名单重新构造，受保护字段不进入响应对象。
 - **支付原子性**：`payment_events.event_id` 唯一幂等键与 `subscriptions` 在同一事务写入；身份仅由 `POST /sessions` 生成，分步保存不会隐式创建自选 ID。
+- **事件溯源**：`assessment_step_events` append-only，按 `version` 重放可精确重建档案；`/timeline` 直接给出 `consistent` 结论，乱序/重复提交不再是"猜最终状态"。
+- **结果可复现**：`algorithm_version` + `input_snapshot`（固定键顺序）+ `input_hash`（SHA-256，由组合根注入领域层）+ `bayes_explain` 随结果一行存储；仓储仅在指纹变化时刷新，线上旧数据自动升级而不重复计算。
+- **请求级幂等**：`idempotency_records` 以 `key` 为主键，存储 `endpoint + request_fingerprint + 首次响应`；与业务级 `eventId` 分工明确。
+- **增量迁移**：`002_innovations.sql` 全部使用 `ADD COLUMN IF NOT EXISTS` 与默认值，兼容已上线且含演示数据的库。
 
 ---
 
-## 四、测试与质量保障
+## 五、测试与质量保障
 
 ```bash
 cd server
 npm test        # 单元 + 架构守卫；无 DATABASE_URL 时集成测试显式跳过
-DATABASE_URL=postgres://.../health_assessment_test npm test   # 全量 34 个用例（含真实 PG HTTP 集成）
+TEST_DATABASE_URL=postgres://.../health_assessment_test npm test   # 全量 49 个用例（含真实 PG HTTP 集成）
 npm run check   # prettier + tsc + eslint + vitest 全门禁
 ```
 
@@ -122,24 +174,28 @@ CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）自动拉起 `postgr
 | 层级 | 覆盖场景 | 为什么覆盖 |
 |---|---|---|
 | 架构守卫 | Domain 零框架/IO/上层引用；Application 不碰基础设施；形状只在 `domain/schemas` 定义 | 让 SSOT 与分层成为可执行门禁 |
-| 算法单测 | BMI 四区间、三类目标、曲线单调性与终值、速率限幅与 52 周上限、合法极端值、缺失/NaN、确定性 | 纯函数边界可精确断言，避免错误医学建议 |
+| 算法单测 | BMI 四区间、三类目标、曲线单调性与终值、后验下分位数与限幅、置信带包含关系、52 周上限、合法极端值、缺失/NaN、确定性、输入指纹对计算输入敏感 | 纯函数边界可精确断言，避免错误医学建议 |
+| 贝叶斯专项 | 共轭公式解析解、精度即 `1/σ²`、证据越多后验越窄、后验均值落在观测极值间、运动频率/BMI 分档单调性 | 公式有闭式解，能精确断言而不只是"看起来合理" |
+| 事件重放单测 | 空事件、乱序按 version 重放、重复提交只覆盖本步字段、未知字段不污染形状 | 证明事件流是状态的充分来源 |
 | 校验单测 | 字符串数字、`NaN`/`Infinity`、0/负数/越界、未知字段注入、非法枚举、极端 BMI、缺失字段、目标方向与语义冲突 | 纯数值 fuzz 抓不到「目标 80kg 却选减脂」 |
 | 实体 / 值对象 | 状态机迁移、版本递增、计算后禁改、订阅过期/退款判定 | 状态一致性是恢复与鉴权的基础 |
-| 用例单测 | 非会员白名单键集合精确断言、过期回落、支付幂等重放与金额校验 | 固定时钟 + 内存端口快速验证编排 |
-| 真实 PG 集成 | 完整 funnel + 支付闭环、DB 有曲线而 API 不给非会员、中断恢复、乱序/重复、并发 409 与重试、10 类非法注入、自选 ID 拒绝、过期/退款回落、金额错误/未评估支付/幂等键串用/未知会话 | 只有真实 DB + HTTP 才能证明 SQL、事务、乐观锁与序列化协同正确 |
+| 用例单测 | 非会员白名单键集合精确断言（含 `explain` / `inputHash` 不得出现）、过期回落、支付幂等重放与金额校验 | 固定时钟 + 内存端口快速验证编排 |
+| 真实 PG 集成 | 完整 funnel + 支付闭环、DB 有曲线而 API 不给非会员、中断恢复、乱序/重复、并发 409 与重试、10 类非法注入、自选 ID 拒绝、过期/退款回落、金额错误/未评估支付/幂等键串用/未知会话；**新增**：事件时间线重放一致、流程定义/访问策略自证、贝叶斯解释链与置信带落库、输入指纹复算稳定、`Idempotency-Key` 重放与换体冲突 | 只有真实 DB + HTTP 才能证明 SQL、事务、乐观锁与序列化层协同正确 |
 
 **暂未覆盖**：① 真实支付网关验签与异步重试（题目为模拟支付，止于金额/币种/状态/幂等键）；② Playwright 浏览器 E2E（前端非评分重点，前端流程经同一 HTTP 接口的集成测试间接验证并人工走查）；③ 并发压测与性能基准（重点在正确性）；④ 数据库故障注入（依赖 PG 自身事务保证）。
 
 ---
 
-## 五、AI 使用复盘
+## 六、AI 使用复盘
 
 **协作方式**：① 让 AI 起草首版表结构，人工补 `version` 乐观锁、`amount_cents` 整数分、`status + expires_at` 复合订阅模型与 `event_id` 幂等键，统一到 `001_init.sql` 作为唯一真相；② 全部类型由 `domain/schemas/` 的 Zod Schema 经 `z.infer` 推导，AI 批量生成 barrel / 控制器 / 路由样板，再用 ESLint 分层规则与架构守卫测试机械拦截越界引用；③ 让 AI 生成边界值清单（0、负数、NaN、Infinity、字符串数字、越界枚举），人工补**语义边界**（目标体重与所选目标冲突、目标差超体重 50%、BMI 组合越界）再展开为参数化用例，集成测试坚持真实 PG 而非全 mock；④ `seed:demo` 复用 `HealthEvaluator` 生成演示结果而非手写假 JSON，保证演示数据与算法演进同步。
 
-**一次明确否决的 AI 方案**：AI 最初把脱敏测试写成 `expect(result.projection).toBeUndefined()`。我否决了它——该断言**无法区分「服务端真做了脱敏」与「结果压根没算出来 / 前端藏了字段 / 序列化漏了」**，实现有 bug 也会假绿。改为两条更强验证：精确断言非会员响应 `Object.keys` 白名单且 `not.toHaveProperty('projection')`，并直接查 `assessment_results.projection` 证明数据库里完整曲线确实存在；测的是「数据存在但被服务端有意识拦截」。同时否决了「`subscription_status` 用 boolean 且信任请求体 `userId`」——无法表达过期/退款且存在越权风险，改为服务端生成 `sessionId` + 状态与到期时间复合判定。
+**第二轮迭代（贝叶斯 + 工程可观测性）**：先让 AI 解析参考竞品页面的 SSR 配置，还原出 49 屏问卷、条件树与"示意曲线"文案，据此确定"把不确定性从免责声明变成可计算中间量"的方向；再由 AI 起草正态共轭更新函数与 Zod 解释链形状，人工补上**保守下分位数决策**、限幅/52 周封顶、证据噪声的启发式标定与免责声明，并坚持用闭式解单测而非"输出看起来合理"。事件表、幂等表与增量迁移由 AI 生成初稿，人工补 `version` 排序重放、`request_fingerprint` 冲突语义与 `ADD COLUMN IF NOT EXISTS` 的线上兼容；所有新增行为都先写集成测试再落地。
+
+**一次明确否决的 AI 方案**：AI 最初把脱敏测试写成 `expect(result.projection).toBeUndefined()`。我否决了它——该断言**无法区分「服务端真做了脱敏」与「结果压根没算出来 / 前端藏了字段 / 序列化漏了」**，实现有 bug 也会假绿。改为两条更强验证：精确断言非会员响应 `Object.keys` 白名单且 `not.toHaveProperty('projection')`，并直接查 `assessment_results.projection` 证明数据库里完整曲线确实存在；测的是「数据存在但被服务端有意识拦截」。同时否决了「`subscription_status` 用 boolean 且信任请求体 `userId`」——无法表达过期/退款且存在越权风险，改为服务端生成 `sessionId` + 状态与到期时间复合判定。第二轮还否决了「直接取后验均值 μ_post 当预测速率」——均值会系统性高估达成速度，与"避免错误医学建议"冲突；改为后验单侧下分位数并在 `explain.decision` 里显式记录 `clampedTo`。
 
 ---
 
-## 六、部署
+## 七、部署
 
 已上线链接即上文地址，0 元：Neon Free（PG 18，新加坡）+ WorkBuddy 应用发布（单端口 HTTP 服务）。连接串仅存于本地 `server/.env`，已被 `.gitignore` 忽略；`neon connection-string --pooled` 取带 `-pooler` 的串，在线上库执行 `npm run migrate` 与 `npm run seed:demo` 后发布，构建命令 `cd server && npm run build && npm start`。备选：[render.com](https://render.com) 用 `render.yaml` Blueprint 重建（需自行填 `DATABASE_URL`，免费层闲置 15 分钟休眠、冷启动 30–60 秒）。

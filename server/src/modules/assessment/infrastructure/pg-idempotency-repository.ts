@@ -16,7 +16,7 @@ function parseRecord(row: pg.QueryResultRow): IdempotencyRecord {
     endpoint: row['endpoint'],
     requestFingerprint: row['request_fingerprint'],
     statusCode: row['status_code'],
-    response: row['response'],
+    response: JSON.parse(row['response']),
     createdAt: Number(row['created_at']),
   })
 }
@@ -35,7 +35,7 @@ export class PgIdempotencyRepository implements IdempotencyRepository {
     const result = await getPool().query(
       `INSERT INTO idempotency_records
          (key, endpoint, request_fingerprint, status_code, response, created_at)
-       VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+       VALUES ($1, $2, $3, $4, $5, $6)
        ON CONFLICT (key) DO NOTHING
        RETURNING *`,
       [
