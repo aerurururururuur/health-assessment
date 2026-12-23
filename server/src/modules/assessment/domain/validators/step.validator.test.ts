@@ -119,4 +119,32 @@ describe('StepValidator', () => {
       validator.validateCompleteProfile(fullProfile({ goal: 'gain_weight', targetWeightKg: 84 })),
     ).not.toThrow()
   })
+
+  it('一致性规则由 /flow 配置驱动，报错给出数值与修正方向', () => {
+    const conflict = (profile: AssessmentProfile, step?: 'identity' | 'body'): string => {
+      try {
+        validator.validateCrossFields(profile, step)
+      } catch (error) {
+        expect(error).toBeInstanceOf(InvalidStepError)
+        return error instanceof InvalidStepError
+          ? (error.details?.['targetWeightKg']?.[0] ?? '')
+          : ''
+      }
+      return ''
+    }
+    const message = conflict(fullProfile({ goal: 'lose_weight', targetWeightKg: 80 }), 'body')
+    expect(message).toContain('目标方向「减脂」')
+    expect(message).toContain('当前体重 80 kg、目标体重 80 kg')
+    expect(message).toContain('低于当前体重至少 0.1 kg')
+    expect(
+      conflict(fullProfile({ goal: 'gain_weight', targetWeightKg: 72 }), 'identity'),
+    ).toContain('请返回第 2 步「身体数据」')
+    expect(conflict(fullProfile({ goal: 'maintain', targetWeightKg: 72 }), 'body')).toContain(
+      '差值不超过 2 kg',
+    )
+    expect(conflict(fullProfile({ goal: 'lose_weight', targetWeightKg: 30 }), 'body')).toContain(
+      '差距过大',
+    )
+    expect(conflict(fullProfile(), 'body')).toBe('')
+  })
 })

@@ -1,5 +1,5 @@
 /* 健康测评 · 配置驱动前端（服务端为唯一数据权威） */
-(() => {
+;(() => {
   'use strict'
 
   const CATEGORY_LABELS = {
@@ -30,9 +30,17 @@
   }
 
   function escapeHtml(value) {
-    return String(value).replace(/[&<>"']/g, (c) => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-    })[c])
+    return String(value).replace(
+      /[&<>"']/g,
+      (c) =>
+        ({
+          '&': '&amp;',
+          '<': '&lt;',
+          '>': '&gt;',
+          '"': '&quot;',
+          "'": '&#39;',
+        })[c],
+    )
   }
 
   function showView(name) {
@@ -62,11 +70,43 @@
     }, 3200)
   }
 
+  /** 字段 id → 中文标签：报错不再直接暴露内部字段名。 */
+  function fieldLabel(id) {
+    for (const step of state.flow?.steps || []) {
+      const field = step.fields.find((item) => item.id === id)
+      if (field) return field.label
+    }
+    return id
+  }
+
   function formatDetails(details) {
     if (!details || typeof details !== 'object') return ''
     return Object.entries(details)
-      .map(([field, messages]) => `${field}: ${Array.isArray(messages) ? messages.join('、') : messages}`)
+      .map(
+        ([field, messages]) =>
+          `${fieldLabel(field)}：${Array.isArray(messages) ? messages.join('、') : messages}`,
+      )
       .join('；')
+  }
+
+  /** 服务端按字段报错；定位到该字段所在步骤，避免错误落在无法修改的当步。 */
+  function locateDetailsStep(details) {
+    const keys = Object.keys(details || {})
+    return (state.flow?.steps || []).findIndex((step) =>
+      step.fields.some((field) => keys.includes(field.id)),
+    )
+  }
+
+  /** 统一的字段级错误展示：退回表单、跳到出错字段所在步骤、显示中文原因。 */
+  function showFieldError(error) {
+    const details = error.details || {}
+    const badStep = locateDetailsStep(details)
+    if (badStep >= 0) state.stepIndex = badStep
+    showView('form')
+    renderStep()
+    const text = formatDetails(details) || error.message || '保存失败，请重试'
+    const step = state.flow.steps[state.stepIndex]
+    showError(`${badStep >= 0 && step ? `已定位到「${step.title}」：` : ''}${text}`)
   }
 
   async function request(endpoint, options = {}) {
@@ -113,13 +153,21 @@
   function choiceFieldHtml(field) {
     const options = field.options || []
     const stacked = options.length > 3
-    const layout = stacked ? 'choice-stack' : options.length <= 2 ? 'choice-grid two' : 'choice-grid three'
+    const layout = stacked
+      ? 'choice-stack'
+      : options.length <= 2
+        ? 'choice-grid two'
+        : 'choice-grid three'
     const inputType = field.kind === 'multi' ? 'checkbox' : 'radio'
-    const choices = options.map((option) => `
+    const choices = options
+      .map(
+        (option) => `
       <label class="choice ${stacked ? 'row-choice' : ''}">
         <input type="${inputType}" name="${escapeHtml(field.id)}" value="${escapeHtml(option.value)}" />
         <span class="choice-body"><strong>${escapeHtml(option.label)}</strong>${option.hint ? `<small>${escapeHtml(option.hint)}</small>` : ''}</span>
-      </label>`).join('')
+      </label>`,
+      )
+      .join('')
     return `
       <div class="field-group">
         <label class="field-label">${escapeHtml(field.label)}${field.required ? ' <em>*</em>' : ' <small>（选填）</small>'}</label>
@@ -135,7 +183,10 @@
           <div class="input-unit"><input id="field-${escapeHtml(field.id)}" name="${escapeHtml(field.id)}" type="date" /><em>日期</em></div>
         </label>`
     }
-    const range = field.min !== undefined && field.max !== undefined ? `${field.min}–${field.max} ${field.unit || ''}` : ''
+    const range =
+      field.min !== undefined && field.max !== undefined
+        ? `${field.min}–${field.max} ${field.unit || ''}`
+        : ''
     return `
       <label class="num-field"><span>${escapeHtml(field.label)} <em>${escapeHtml(range)}</em></span>
         <div class="input-unit"><input id="field-${escapeHtml(field.id)}" name="${escapeHtml(field.id)}" type="number" inputmode="decimal"
@@ -145,11 +196,23 @@
   }
 
   function stepHtml(step) {
-    const choices = step.fields.filter((f) => ['enum', 'boolean', 'multi'].includes(f.kind)).map(choiceFieldHtml).join('')
+    const choices = step.fields
+      .filter((f) => ['enum', 'boolean', 'multi'].includes(f.kind))
+      .map(choiceFieldHtml)
+      .join('')
     const numbers = step.fields.filter((f) => ['number', 'date'].includes(f.kind))
-    const numberBlock = numbers.length > 0 ? `<div class="number-grid">${numbers.map(numberFieldHtml).join('')}</div>` : ''
-    const hint = step.tier === 'enhanced' ? '<div class="hint-box">补充维度会收窄置信带；跳过仍可评估，但结果不确定性更高。</div>' : ''
-    return `<h2>${escapeHtml(step.title)}</h2><p class="step-desc">${escapeHtml(step.description)}</p>${choices}${numberBlock}${hint}`
+    const numberBlock =
+      numbers.length > 0
+        ? `<div class="number-grid">${numbers.map(numberFieldHtml).join('')}</div>`
+        : ''
+    const hint =
+      step.tier === 'enhanced'
+        ? '<div class="hint-box">补充维度会收窄置信带；跳过仍可评估，但结果不确定性更高。</div>'
+        : ''
+    const consistency = step.fields.some((field) => field.id === 'targetWeightKg')
+      ? '<div class="consistency-hint" id="consistencyHint"></div>'
+      : ''
+    return `<h2>${escapeHtml(step.title)}</h2><p class="step-desc">${escapeHtml(step.description)}</p>${choices}${numberBlock}${consistency}${hint}`
   }
 
   function fillStep(step) {
@@ -169,10 +232,87 @@
         const input = $(`field-${field.id}`)
         if (input) input.value = String(value)
       } else {
-        const target = document.querySelector(`input[name="${field.id}"][value="${field.kind === 'boolean' ? String(value) : value}"]`)
+        const target = document.querySelector(
+          `input[name="${field.id}"][value="${field.kind === 'boolean' ? String(value) : value}"]`,
+        )
         if (target) target.checked = true
       }
     }
+  }
+
+  /** 目标方向与目标体重的一致性规则由 /flow 下发，前后端共用同一份定义。 */
+  function activeConsistencyRule(goal) {
+    return (state.flow.consistency || []).find((rule) => rule.goal === goal) || null
+  }
+
+  function readCurrentWeight() {
+    const input = $('field-weightKg')
+    if (input && input.value.trim() !== '') return Number(input.value)
+    return state.profile?.weightKg ?? null
+  }
+
+  /** 在「身体数据」步实时联动目标方向，给出建议范围与输入约束。 */
+  function applyGoalConstraints() {
+    const hint = $('consistencyHint')
+    const target = $('field-targetWeightKg')
+    if (!hint || !target) return
+    target.removeAttribute('min')
+    target.removeAttribute('max')
+    const rule = activeConsistencyRule(state.profile?.goal)
+    const weight = readCurrentWeight()
+    const field = state.flow.steps
+      .flatMap((step) => step.fields)
+      .find((item) => item.id === 'targetWeightKg')
+    if (field?.min !== undefined) target.setAttribute('min', String(field.min))
+    if (field?.max !== undefined) target.setAttribute('max', String(field.max))
+    if (!rule) {
+      hint.textContent = '请先在第 1 步选择目标方向，再填写目标体重。'
+      return
+    }
+    if (weight === null || !Number.isFinite(weight)) {
+      hint.textContent = `目标方向「${rule.label}」：${rule.hint}；填写当前体重后会给出建议范围。方向在第 1 步，数值只在这里填一次。`
+      return
+    }
+    if (rule.direction === 'below') {
+      const upper = Number((weight - rule.minGapKg).toFixed(1))
+      target.setAttribute('max', String(upper))
+      hint.textContent = `目标方向「${rule.label}」：目标体重建议 ≤ ${upper} kg（当前体重 ${weight} kg）。方向在第 1 步，数值只在这里填一次。`
+    } else if (rule.direction === 'above') {
+      const lower = Number((weight + rule.minGapKg).toFixed(1))
+      target.setAttribute('min', String(lower))
+      hint.textContent = `目标方向「${rule.label}」：目标体重建议 ≥ ${lower} kg（当前体重 ${weight} kg）。方向在第 1 步，数值只在这里填一次。`
+    } else {
+      const lower = Number((weight - rule.toleranceKg).toFixed(1))
+      const upper = Number((weight + rule.toleranceKg).toFixed(1))
+      target.setAttribute('min', String(lower))
+      target.setAttribute('max', String(upper))
+      hint.textContent = `目标方向「${rule.label}」：目标体重建议在 ${lower}–${upper} kg 之间（当前体重 ${weight} kg）。方向在第 1 步，数值只在这里填一次。`
+    }
+  }
+
+  /** 提交前用同一份规则做本地预检，避免明知会 400 仍发请求。 */
+  function localConsistencyMessage(step, data) {
+    const relevant = step.fields.some((field) =>
+      ['goal', 'weightKg', 'targetWeightKg'].includes(field.id),
+    )
+    if (!relevant) return null
+    const merged = { ...(state.profile || {}), ...data }
+    const rule = activeConsistencyRule(merged.goal)
+    if (!rule || merged.weightKg == null || merged.targetWeightKg == null) return null
+    const delta = merged.targetWeightKg - merged.weightKg
+    if (Math.abs(delta) > merged.weightKg * 0.5) {
+      return `目标体重：与当前体重差距过大（相差 ${Math.abs(delta).toFixed(1)} kg，上限 ${(merged.weightKg * 0.5).toFixed(1)} kg）`
+    }
+    const valid =
+      rule.direction === 'below'
+        ? delta <= -rule.minGapKg
+        : rule.direction === 'above'
+          ? delta >= rule.minGapKg
+          : Math.abs(delta) <= rule.toleranceKg
+    if (valid) return null
+    const onBody = step.fields.some((field) => field.id === 'targetWeightKg')
+    const where = onBody ? '' : '请返回第 2 步「身体数据」修改目标体重，或调整本步的目标方向。'
+    return `${where}目标体重：与第 1 步目标方向「${rule.label}」不一致（当前体重 ${merged.weightKg} kg、目标体重 ${merged.targetWeightKg} kg）。${rule.hint}`
   }
 
   function renderStep() {
@@ -181,13 +321,19 @@
     $('stepCounter').textContent = `第 ${state.stepIndex + 1} / ${steps.length} 步`
     $('stepTitle').textContent = step.title
     $('progressFill').style.width = `${((state.stepIndex + 1) / steps.length) * 100}%`
-    $('progressLabels').innerHTML = steps.map((s) =>
-      `<span data-step-label="${escapeHtml(s.id)}" class="${s.id === step.id ? 'current' : ''}">${escapeHtml(s.title)}</span>`,
-    ).join('')
+    $('progressLabels').innerHTML = steps
+      .map(
+        (s) =>
+          `<span data-step-label="${escapeHtml(s.id)}" class="${s.id === step.id ? 'current' : ''}">${escapeHtml(s.title)}</span>`,
+      )
+      .join('')
     $('stepPanel').innerHTML = stepHtml(step)
     $('backBtn').hidden = state.stepIndex === 0
     $('nextLabel').textContent = state.stepIndex === steps.length - 1 ? '生成评估报告' : '下一步'
     fillStep(step)
+    applyGoalConstraints()
+    const weightInput = $('field-weightKg')
+    if (weightInput) weightInput.addEventListener('input', applyGoalConstraints)
     clearError()
   }
 
@@ -195,11 +341,14 @@
     const data = {}
     for (const field of step.fields) {
       if (field.kind === 'multi') {
-        const selected = Array.from(document.querySelectorAll(`input[name="${field.id}"]:checked`)).map((input) => input.value)
+        const selected = Array.from(
+          document.querySelectorAll(`input[name="${field.id}"]:checked`),
+        ).map((input) => input.value)
         if (selected.length > 0 || field.required) data[field.id] = selected
       } else if (['enum', 'boolean'].includes(field.kind)) {
         const checked = document.querySelector(`input[name="${field.id}"]:checked`)
-        if (checked) data[field.id] = field.kind === 'boolean' ? checked.value === 'true' : checked.value
+        if (checked)
+          data[field.id] = field.kind === 'boolean' ? checked.value === 'true' : checked.value
       } else {
         const input = $(`field-${field.id}`)
         if (!input) continue
@@ -278,14 +427,7 @@
       showView('result')
     } catch (error) {
       // 生成失败必须退回表单并显示服务端原因，不能永久卡在加载态
-      const details = error.details || {}
-      const badStep = state.flow.steps.findIndex((step) =>
-        step.fields.some((field) => Object.prototype.hasOwnProperty.call(details, field.id)),
-      )
-      if (badStep >= 0) state.stepIndex = badStep
-      showView('form')
-      renderStep()
-      showError(formatDetails(error.details) || error.message || '生成报告失败，请检查所填内容')
+      showFieldError(error)
     }
   }
 
@@ -303,7 +445,8 @@
     const minW = Math.floor(Math.min(...weights) - 1)
     const maxW = Math.ceil(Math.max(...weights) + 1)
     const span = Math.max(1, maxW - minW)
-    const x = (i) => pad.left + (i / Math.max(1, points.length - 1)) * (width - pad.left - pad.right)
+    const x = (i) =>
+      pad.left + (i / Math.max(1, points.length - 1)) * (width - pad.left - pad.right)
     const y = (w) => pad.top + ((maxW - w) / span) * (height - pad.top - pad.bottom)
     const coords = points.map((p, i) => `${x(i).toFixed(1)},${y(p.weightKg).toFixed(1)}`)
     const line = coords.join(' ')
@@ -333,7 +476,8 @@
 
   function renderResult(result) {
     const isFull = result.access === 'full'
-    const completeness = result.dataCompleteness || (result.explain && result.explain.dataCompleteness)
+    const completeness =
+      result.dataCompleteness || (result.explain && result.explain.dataCompleteness)
     $('metricBmi').textContent = Number(result.bmi).toFixed(1)
     $('metricCategory').textContent = CATEGORY_LABELS[result.bmiCategory] || result.bmiCategory
     $('metricCalories').textContent = Number(result.dailyCalories).toLocaleString('zh-CN')
@@ -439,6 +583,11 @@
         showError(`请先完整填写本步内容：${missing.map((f) => f.label).join('、')}`)
         return
       }
+      const localIssue = localConsistencyMessage(step, data)
+      if (localIssue) {
+        showError(localIssue)
+        return
+      }
       state.busy = true
       const nextBtn = $('nextBtn')
       nextBtn.disabled = true
@@ -451,7 +600,8 @@
           renderStep()
         }
       } catch (error) {
-        showError(formatDetails(error.details) || error.message || '保存失败，请重试')
+        // 跨步冲突时错误字段可能在别的步骤，必须跳过去才能修改
+        showFieldError(error)
       } finally {
         state.busy = false
         nextBtn.disabled = false

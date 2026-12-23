@@ -74,7 +74,7 @@ npm run dev               # http://localhost:3000
 | `GET /api/assessment/sessions/:id/result` | 按订阅状态返回脱敏或完整结果 | 200 | 404 / 409 |
 | `GET /api/assessment/sessions/:id/timeline` | 步骤事件流、重放档案与 `consistent` 结论 | 200 | 400 / 404 |
 | `GET /api/assessment/sessions/:id/access` | 字段级脱敏策略自证（不含结果数据） | 200 | 400 / 404 |
-| `GET /api/assessment/flow` | 6 步 21 字段定义、条件规则与推断策略（含 `maxEvidenceCount` / `excludedFields`） | 200 | — |
+| `GET /api/assessment/flow` | 6 步 21 字段定义、目标方向一致性规则、条件规则与推断策略（含 `maxEvidenceCount` / `excludedFields`） | 200 | — |
 | `POST /pay` | 模拟支付回调，事务内写流水并激活订阅 | 200 | 400 / 402 / 404 / 409 |
 | `GET /health`、`GET /docs` | 健康检查、Swagger UI | 200 | — |
 
@@ -174,7 +174,7 @@ erDiagram
 ```bash
 cd server
 npm test        # 单元 + 架构守卫；无 DATABASE_URL 时集成测试显式跳过
-TEST_DATABASE_URL=postgres://.../health_assessment_test npm test   # 全量 55 个用例（含真实 PG HTTP 集成）
+TEST_DATABASE_URL=postgres://.../health_assessment_test npm test   # 全量 57 个用例（含真实 PG HTTP 集成）
 npm run check   # prettier + tsc + eslint + vitest 全门禁
 ```
 
@@ -186,7 +186,7 @@ CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）自动拉起 `postgr
 | 算法单测 | BMI 四区间、三类目标、曲线单调性与终值、后验下分位数与限幅、置信带包含关系、52 周上限、合法极端值、缺失/NaN、确定性、输入指纹对计算输入敏感 | 纯函数边界可精确断言，避免错误医学建议 |
 | 贝叶斯专项 | 共轭公式解析解、精度即 `1/σ²`、证据越多后验越窄、后验均值落在观测极值间、运动频率/BMI 分档单调性、21 字段映射为 17 条观测且缺失维度不伪造证据、事件日期不篡改速率 | 公式有闭式解，能精确断言而不只是"看起来合理" |
 | 事件重放单测 | 空事件、乱序按 version 重放、重复提交只覆盖本步字段、未知字段不污染形状 | 证明事件流是状态的充分来源 |
-| 校验单测 | 字符串数字、`NaN`/`Infinity`、0/负数/越界、未知字段注入、非法枚举、极端 BMI、缺失字段、目标方向与语义冲突 | 纯数值 fuzz 抓不到「目标 80kg 却选减脂」 |
+| 校验单测 | 字符串数字、`NaN`/`Infinity`、0/负数/越界、未知字段注入、非法枚举、极端 BMI、缺失字段、目标方向与语义冲突、一致性规则报错的数值化文案与跨步定位 | 纯数值 fuzz 抓不到「目标 80kg 却选减脂」，也抓不到「报错指向无法修改的当步」 |
 | 实体 / 值对象 | 状态机迁移、版本递增、计算后禁改、订阅过期/退款判定 | 状态一致性是恢复与鉴权的基础 |
 | 用例单测 | 非会员白名单键集合精确断言（含 `explain` / `inputHash` 不得出现）、过期回落、支付幂等重放与金额校验 | 固定时钟 + 内存端口快速验证编排 |
 | 真实 PG 集成 | 完整 funnel + 支付闭环、DB 有曲线而 API 不给非会员、中断恢复、乱序/重复、并发 409 与重试、10 类非法注入、自选 ID 拒绝、过期/退款回落、金额错误/未评估支付/幂等键串用/未知会话；**新增**：事件时间线重放一致、流程定义/访问策略自证、贝叶斯解释链与置信带落库、输入指纹复算稳定、`Idempotency-Key` 重放与换体冲突；6 步配置驱动定义与校验一致性、目标冲突在提交当场拒绝、六步档案比三步证据更多/后验更窄/完整度更高 | 只有真实 DB + HTTP 才能证明 SQL、事务、乐观锁与序列化层协同正确 |
@@ -202,6 +202,8 @@ CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）自动拉起 `postgr
 **第二轮迭代（贝叶斯 + 工程可观测性）**：先让 AI 解析参考竞品页面的 SSR 配置，还原出 49 屏问卷、条件树与"示意曲线"文案，据此确定"把不确定性从免责声明变成可计算中间量"的方向；再由 AI 起草正态共轭更新函数与 Zod 解释链形状，人工补上**保守下分位数决策**、限幅/52 周封顶、证据噪声的启发式标定与免责声明，并坚持用闭式解单测而非"输出看起来合理"。事件表、幂等表与增量迁移由 AI 生成初稿，人工补 `version` 排序重放、`request_fingerprint` 冲突语义与 `ADD COLUMN IF NOT EXISTS` 的线上兼容；所有新增行为都先写集成测试再落地。
 
 **第三轮迭代（数据全面性与流程引擎）**：人工判断"3 步算不出可信结果"后，让 AI 从竞品 49 屏里挑出真正影响能量消耗与依从性的维度，扩成 6 步 21 字段，并把字段元数据收敛为一份 `FLOW_DEFINITION`：前端渲染、Zod 校验、输入快照与贝叶斯证据映射同源。AI 起草 `extended_data JSONB` 迁移与配置驱动前端，人工补上「增强步骤可选但前端引导」「`eventDate`/`targetAreas` 明确排除在公式外」「`uncertaintyReduction` 量化完整度」「跨字段规则前置到 `POST /steps`」四条判断，并先写"六步比三步后验更窄"的用例再落地。
+
+**第四轮迭代（目标方向与目标体重的一致性）**：上线走查发现「回退第 1 步改目标方向」会因为已存的目标体重触发跨字段 400，而错误字段 `targetWeightKg` 属于第 2 步，前端在当步既看不到该输入框、也不跳转，用户被卡死。人工判断根因是**两个"目标"概念未分离 + 错误字段与当前步骤错配**：把第 1 步的 `goal` 明确为「目标方向」（只定方向）、第 2 步的 `targetWeightKg` 明确为唯一的体重数值目标，并把 3 条一致性规则（减脂至少低 0.1 kg / 增重至少高 0.1 kg / 维持差值 ≤ 2 kg）下发到 `FLOW_DEFINITION.consistency`，服务端校验、报错文案、前端联动提示与提交前预检共用同一份定义。服务端报错改为带数值的可操作文案并指明「请返回第 2 步『身体数据』」；前端把字段 id 映射为中文标签、按 `details` 定位到出错字段所在步骤自动跳转，并在「身体数据」步按当前体重实时给出建议范围与输入约束。新增 2 个用例（配置驱动报错文案、跨步冲突可定位且未写脏数据）后落地。
 
 **一次明确否决的 AI 方案**：AI 最初把脱敏测试写成 `expect(result.projection).toBeUndefined()`。我否决了它——该断言**无法区分「服务端真做了脱敏」与「结果压根没算出来 / 前端藏了字段 / 序列化漏了」**，实现有 bug 也会假绿。改为两条更强验证：精确断言非会员响应 `Object.keys` 白名单且 `not.toHaveProperty('projection')`，并直接查 `assessment_results.projection` 证明数据库里完整曲线确实存在；测的是「数据存在但被服务端有意识拦截」。同时否决了「`subscription_status` 用 boolean 且信任请求体 `userId`」——无法表达过期/退款且存在越权风险，改为服务端生成 `sessionId` + 状态与到期时间复合判定。第二轮还否决了「直接取后验均值 μ_post 当预测速率」——均值会系统性高估达成速度，与"避免错误医学建议"冲突；改为后验单侧下分位数并在 `explain.decision` 里显式记录 `clampedTo`。
 

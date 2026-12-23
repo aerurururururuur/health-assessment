@@ -646,6 +646,42 @@ describeWithDb('测评全流程（真实 PostgreSQL + HTTP）', () => {
     expect(progress.body.result?.['session']).toMatchObject({ version: 1 })
   })
 
+  it('回退修改目标方向导致的跨步冲突：报错字段可定位、文案指出该去哪一步修', async () => {
+    const sessionId = await newSession()
+    await api(server.baseUrl, `/api/assessment/sessions/${sessionId}/steps`, {
+      method: 'POST',
+      body: IDENTITY,
+    })
+    await api(server.baseUrl, `/api/assessment/sessions/${sessionId}/steps`, {
+      method: 'POST',
+      body: BODY,
+    })
+    const conflict = await api(server.baseUrl, `/api/assessment/sessions/${sessionId}/steps`, {
+      method: 'POST',
+      body: { step: 'identity', data: { gender: 'male', goal: 'gain_weight' } },
+    })
+    expect(conflict.status).toBe(400)
+    expect(conflict.body.details).toHaveProperty('targetWeightKg')
+    const message = (conflict.body.details?.['targetWeightKg'] as string[])[0] ?? ''
+    expect(message).toContain('请返回第 2 步「身体数据」')
+    expect(message).toContain('当前体重 80 kg、目标体重 72 kg')
+
+    const flow = await api(server.baseUrl, '/api/assessment/flow')
+    const bodyStep = (flow.body.result?.['steps'] as Array<Record<string, unknown>>).find(
+      (step) => step['id'] === 'body',
+    )
+    const fields = bodyStep?.['fields'] as Array<Record<string, unknown>>
+    expect(fields.some((field) => field['id'] === 'targetWeightKg')).toBe(true)
+    expect((flow.body.result?.['consistency'] as unknown[]).length).toBe(3)
+    // 冲突未写脏数据：目标方向仍是上一次成功保存的减脂
+    const profile = await getPool().query(
+      'SELECT goal, weight_kg, target_weight_kg FROM assessment_profiles WHERE session_id = $1',
+      [sessionId],
+    )
+    expect(profile.rows[0]).toMatchObject({ goal: 'lose_weight' })
+    expect(Number(profile.rows[0]?.['weight_kg'])).toBe(80)
+  })
+
   it('六步完整档案比三步核心档案证据更多、后验更窄、数据完整度更高', async () => {
     const coreId = await newSession()
     const fullId = await newSession()

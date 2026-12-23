@@ -62,7 +62,7 @@ export class SaveStepUseCase {
       updatedAt: now,
     })
     // 矛盾数据在提交当场暴露，避免用户在「生成报告中」才收到 400
-    this.#deps.validator.validateCrossFields(mergedProfile)
+    this.#deps.validator.validateCrossFields(mergedProfile, body.step)
 
     entity.applyStep(body.step, now)
     const session = await this.#deps.sessionRepository.save(entity.toSnapshot(), existing.version)

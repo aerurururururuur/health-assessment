@@ -19,7 +19,7 @@ export const FLOW_DEFINITION: FlowDefinition = FlowDefinitionSchema.parse({
       order: 1,
       tier: 'core',
       title: '基本信息',
-      description: '性别、目标与训练经验，决定基础代谢与速率方向。',
+      description: '性别、目标方向与训练经验，决定基础代谢与速率方向。',
       fields: [
         {
           id: 'gender',
@@ -34,9 +34,10 @@ export const FLOW_DEFINITION: FlowDefinition = FlowDefinitionSchema.parse({
         },
         {
           id: 'goal',
-          label: '主要目标',
+          label: '目标方向',
           kind: 'enum',
           required: true,
+          hint: '只决定体重变化方向；具体数值在第 2 步「目标体重」填写，两者需一致。',
           options: [
             { value: 'lose_weight', label: '减脂', hint: '降低体重' },
             { value: 'gain_weight', label: '增重', hint: '增加体重' },
@@ -110,7 +111,7 @@ export const FLOW_DEFINITION: FlowDefinition = FlowDefinitionSchema.parse({
           max: 300,
           step: 0.1,
           unit: 'kg',
-          hint: '需与所选目标一致，且与当前体重差距不超过 50%',
+          hint: '唯一的体重数值目标；需与第 1 步「目标方向」一致，且与当前体重差距不超过 50%',
           evidence: 'targetWeightKg → 目标幅度观测与目标日期',
         },
         {
@@ -322,10 +323,39 @@ export const FLOW_DEFINITION: FlowDefinition = FlowDefinitionSchema.parse({
       ],
     },
   ],
+  consistency: [
+    {
+      goal: 'lose_weight',
+      label: '减脂',
+      direction: 'below',
+      minGapKg: 0.1,
+      toleranceKg: 2,
+      hint: '减脂要求目标体重低于当前体重至少 0.1 kg',
+    },
+    {
+      goal: 'gain_weight',
+      label: '增重',
+      direction: 'above',
+      minGapKg: 0.1,
+      toleranceKg: 2,
+      hint: '增重要求目标体重高于当前体重至少 0.1 kg',
+    },
+    {
+      goal: 'maintain',
+      label: '维持',
+      direction: 'near',
+      minGapKg: 0,
+      toleranceKg: 2,
+      hint: '维持要求目标体重与当前体重差值不超过 2 kg',
+    },
+  ],
   conditions: [
     { when: 'goal = maintain', then: '速率与置信带收敛为 0，仅给维持型计划' },
     { when: '|targetWeightKg - weightKg| / weightKg > 0.5', then: '拒绝：目标差过大' },
-    { when: 'goal 与目标体重方向不一致', then: '提交当场拒绝，不拖到评估阶段' },
+    {
+      when: 'goal 与目标体重方向不一致',
+      then: '提交当场拒绝，错误按字段定位到「身体数据」步并给出数值化修正建议',
+    },
     { when: 'bmiCategory in (overweight, obese)', then: '速率先验证据上移，仍受安全限幅约束' },
     {
       when: 'enhanced 步骤缺失',

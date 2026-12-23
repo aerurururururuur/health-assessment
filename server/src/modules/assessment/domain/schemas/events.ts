@@ -69,11 +69,27 @@ export const FlowStepDefinitionSchema = z.object({
 })
 export type FlowStepDefinition = z.infer<typeof FlowStepDefinitionSchema>
 
+/**
+ * 目标方向与目标体重的一致性规则。
+ * 服务端用它生成跨字段校验与报错文案，前端用它做即时提示与输入约束，
+ * 避免「一个方向 + 一个数值」两处规则各写一份而出现不一致。
+ */
+export const ConsistencyRuleSchema = z.object({
+  goal: z.string(),
+  label: z.string(),
+  direction: z.enum(['below', 'above', 'near']),
+  minGapKg: z.number().nonnegative().default(0),
+  toleranceKg: z.number().positive().default(2),
+  hint: z.string(),
+})
+export type ConsistencyRule = z.infer<typeof ConsistencyRuleSchema>
+
 /** 流程定义：服务端下发步骤、字段与条件规则，前端无需硬编码步骤顺序。 */
 export const FlowDefinitionSchema = z.object({
   version: z.string(),
   algorithmVersion: z.string(),
   steps: z.array(FlowStepDefinitionSchema),
+  consistency: z.array(ConsistencyRuleSchema).default([]),
   conditions: z.array(z.object({ when: z.string(), then: z.string() })),
   inference: z.object({
     formula: z.string(),

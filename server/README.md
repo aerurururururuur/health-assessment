@@ -60,7 +60,7 @@ scripts/prod/
 | `GET /api/assessment/sessions/:sessionId/result` | 按订阅状态差异化返回 | GetResultUseCase |
 | `GET /api/assessment/sessions/:sessionId/timeline` | 步骤事件时间线与重放一致性 | GetTimelineUseCase |
 | `GET /api/assessment/sessions/:sessionId/access` | 字段级脱敏策略自证（不含数据） | GetAccessPolicyUseCase |
-| `GET /api/assessment/flow` | 6 步 21 字段定义、条件规则与推断策略 | GetFlowUseCase |
+| `GET /api/assessment/flow` | 6 步 21 字段定义、目标方向一致性规则、条件规则与推断策略 | GetFlowUseCase |
 | `POST /pay` | 模拟支付回调（事务 + 业务/请求双层幂等） | PayUseCase |
 
 响应统一信封 `{ code, message, result }`，失败 `{ code, message, details? }`。完整 cURL、错误码与设计判断见 [根 README](../README.md)。

@@ -10,6 +10,7 @@ import { InvalidStepError } from '../errors/index.js'
 import {
   type AssessmentProfile,
   type AssessmentStep,
+  type ConsistencyRule,
   type FieldDefinition,
 } from '../schemas/index.js'
 import { FLOW_DEFINITION } from '../services/index.js'
@@ -113,11 +114,15 @@ export class StepValidator {
 
   /**
    * 校验已填字段之间的业务一致性。
-   * 任一步保存后都会调用，因此「目标与体重方向冲突」在提交当场就被拒绝，
+   * 任一步保存后都会调用，因此「目标方向与体重数值冲突」在提交当场就被拒绝，
    * 不会拖到 POST /assessment 才报错（那时前端已进入生成报告态）。
    * 未填字段一律跳过，兼容乱序提交。
+   *
+   * `step` 为本次提交的步骤：当冲突字段不在当前步骤时（例如回退到「基本信息」
+   * 改了目标方向、却与已保存的目标体重冲突），报错文案必须指出该去哪一步修，
+   * 否则用户在当步看不到可修改的控件，会一直卡住。
    */
-  validateCrossFields(profile: AssessmentProfile): void {
+  validateCrossFields(profile: AssessmentProfile, step?: AssessmentStep): void {
     if (
       profile.age === null ||
       profile.heightCm === null ||
@@ -127,21 +132,41 @@ export class StepValidator {
       return
     }
     this.#assertBmi(profile.heightCm, profile.weightKg)
-    if (profile.goal !== null) {
-      const delta = profile.targetWeightKg - profile.weightKg
-      if (Math.abs(delta) > profile.weightKg * 0.5) {
-        throw new InvalidStepError({ targetWeightKg: ['目标体重与当前体重差距过大'] })
-      }
-      const valid =
-        profile.goal === 'lose_weight'
-          ? delta < 0
-          : profile.goal === 'gain_weight'
-            ? delta > 0
-            : Math.abs(delta) <= 2
-      if (!valid) {
-        throw new InvalidStepError({ targetWeightKg: ['目标体重与所选健康目标不一致'] })
-      }
+    if (profile.goal === null) {
+      return
     }
+    const delta = profile.targetWeightKg - profile.weightKg
+    if (Math.abs(delta) > profile.weightKg * 0.5) {
+      throw new InvalidStepError({
+        targetWeightKg: [
+          `目标体重与当前体重差距过大：相差 ${Math.abs(delta).toFixed(1)} kg，上限 ${(profile.weightKg * 0.5).toFixed(1)} kg`,
+        ],
+      })
+    }
+    const rule = FLOW_DEFINITION.consistency.find(
+      (item: ConsistencyRule) => item.goal === profile.goal,
+    )
+    const valid =
+      rule === undefined
+        ? true
+        : rule.direction === 'below'
+          ? delta <= -rule.minGapKg
+          : rule.direction === 'above'
+            ? delta >= rule.minGapKg
+            : Math.abs(delta) <= rule.toleranceKg
+    if (valid) {
+      return
+    }
+    // 目标方向在第 1 步、目标体重在第 2 步：跨步冲突时明确给出可操作位置
+    const where =
+      step === 'body' || step === undefined
+        ? ''
+        : '请返回第 2 步「身体数据」修改目标体重，或调整本步的目标方向。'
+    throw new InvalidStepError({
+      targetWeightKg: [
+        `${where}目标体重与所选健康目标不一致：目标方向「${rule?.label ?? profile.goal}」，当前体重 ${profile.weightKg} kg、目标体重 ${profile.targetWeightKg} kg。${rule?.hint ?? '请让两者方向一致'}`,
+      ],
+    })
   }
 
   #assertBmi(heightCm: number, weightKg: number): void {
