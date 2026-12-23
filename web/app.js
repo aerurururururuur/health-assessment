@@ -245,6 +245,21 @@
     return (state.flow.consistency || []).find((rule) => rule.goal === goal) || null
   }
 
+  function directionOk(rule, weight, target) {
+    const delta = target - weight
+    return rule.direction === 'below'
+      ? delta <= -rule.minGapKg
+      : rule.direction === 'above'
+        ? delta >= rule.minGapKg
+        : Math.abs(delta) <= rule.toleranceKg
+  }
+
+  function suggestedRange(rule, weight) {
+    if (rule.direction === 'below') return `≤ ${Number((weight - rule.minGapKg).toFixed(1))} kg`
+    if (rule.direction === 'above') return `≥ ${Number((weight + rule.minGapKg).toFixed(1))} kg`
+    return `${Number((weight - rule.toleranceKg).toFixed(1))}–${Number((weight + rule.toleranceKg).toFixed(1))} kg`
+  }
+
   function readCurrentWeight() {
     const input = $('field-weightKg')
     if (input && input.value.trim() !== '') return Number(input.value)
@@ -274,28 +289,29 @@
       return
     }
     if (rule.direction === 'below') {
-      const upper = Number((weight - rule.minGapKg).toFixed(1))
-      target.setAttribute('max', String(upper))
-      hint.textContent = `目标方向「${rule.label}」：目标体重建议 ≤ ${upper} kg（当前体重 ${weight} kg）。方向在第 1 步，数值只在这里填一次。`
+      target.setAttribute('max', String(Number((weight - rule.minGapKg).toFixed(1))))
     } else if (rule.direction === 'above') {
-      const lower = Number((weight + rule.minGapKg).toFixed(1))
-      target.setAttribute('min', String(lower))
-      hint.textContent = `目标方向「${rule.label}」：目标体重建议 ≥ ${lower} kg（当前体重 ${weight} kg）。方向在第 1 步，数值只在这里填一次。`
+      target.setAttribute('min', String(Number((weight + rule.minGapKg).toFixed(1))))
     } else {
-      const lower = Number((weight - rule.toleranceKg).toFixed(1))
-      const upper = Number((weight + rule.toleranceKg).toFixed(1))
-      target.setAttribute('min', String(lower))
-      target.setAttribute('max', String(upper))
-      hint.textContent = `目标方向「${rule.label}」：目标体重建议在 ${lower}–${upper} kg 之间（当前体重 ${weight} kg）。方向在第 1 步，数值只在这里填一次。`
+      target.setAttribute('min', String(Number((weight - rule.toleranceKg).toFixed(1))))
+      target.setAttribute('max', String(Number((weight + rule.toleranceKg).toFixed(1))))
     }
+    const range = suggestedRange(rule, weight)
+    const entered = target.value.trim() === '' ? null : Number(target.value)
+    const conflict =
+      entered !== null && Number.isFinite(entered) && !directionOk(rule, weight, entered)
+    hint.classList.toggle('is-conflict', conflict)
+    hint.textContent = conflict
+      ? `已填目标体重 ${entered} kg 与目标方向「${rule.label}」不一致，请在本页改为 ${range}（当前体重 ${weight} kg），或返回第 1 步调整目标方向。`
+      : `目标方向「${rule.label}」：目标体重建议 ${range}（当前体重 ${weight} kg）。方向在第 1 步，数值只在这里填一次。`
   }
 
-  /** 提交前用同一份规则做本地预检，避免明知会 400 仍发请求。 */
+  /**
+   * 提交前预检只在本步能修改目标体重时执行。
+   * 第 1 步改目标方向绝不拦：否则用户被要求去第 2 步修，却被挡在第 1 步进不去。
+   */
   function localConsistencyMessage(step, data) {
-    const relevant = step.fields.some((field) =>
-      ['goal', 'weightKg', 'targetWeightKg'].includes(field.id),
-    )
-    if (!relevant) return null
+    if (!step.fields.some((field) => field.id === 'targetWeightKg')) return null
     const merged = { ...(state.profile || {}), ...data }
     const rule = activeConsistencyRule(merged.goal)
     if (!rule || merged.weightKg == null || merged.targetWeightKg == null) return null
@@ -303,16 +319,8 @@
     if (Math.abs(delta) > merged.weightKg * 0.5) {
       return `目标体重：与当前体重差距过大（相差 ${Math.abs(delta).toFixed(1)} kg，上限 ${(merged.weightKg * 0.5).toFixed(1)} kg）`
     }
-    const valid =
-      rule.direction === 'below'
-        ? delta <= -rule.minGapKg
-        : rule.direction === 'above'
-          ? delta >= rule.minGapKg
-          : Math.abs(delta) <= rule.toleranceKg
-    if (valid) return null
-    const onBody = step.fields.some((field) => field.id === 'targetWeightKg')
-    const where = onBody ? '' : '请返回第 2 步「身体数据」修改目标体重，或调整本步的目标方向。'
-    return `${where}目标体重：与第 1 步目标方向「${rule.label}」不一致（当前体重 ${merged.weightKg} kg、目标体重 ${merged.targetWeightKg} kg）。${rule.hint}`
+    if (directionOk(rule, merged.weightKg, merged.targetWeightKg)) return null
+    return `请在本页修改目标体重为 ${suggestedRange(rule, merged.weightKg)}，或返回第 1 步调整目标方向。目标体重 ${merged.targetWeightKg} kg 与目标方向「${rule.label}」不一致（当前体重 ${merged.weightKg} kg）。${rule.hint}`
   }
 
   function renderStep() {
@@ -334,6 +342,8 @@
     applyGoalConstraints()
     const weightInput = $('field-weightKg')
     if (weightInput) weightInput.addEventListener('input', applyGoalConstraints)
+    const targetInput = $('field-targetWeightKg')
+    if (targetInput) targetInput.addEventListener('input', applyGoalConstraints)
     clearError()
   }
 

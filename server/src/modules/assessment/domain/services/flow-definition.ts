@@ -354,7 +354,7 @@ export const FLOW_DEFINITION: FlowDefinition = FlowDefinitionSchema.parse({
     { when: '|targetWeightKg - weightKg| / weightKg > 0.5', then: '拒绝：目标差过大' },
     {
       when: 'goal 与目标体重方向不一致',
-      then: '提交当场拒绝，错误按字段定位到「身体数据」步并给出数值化修正建议',
+      then: '「基本信息」步放行方向变更，冲突只在「身体数据」步拒绝并给出数值化修正建议',
     },
     { when: 'bmiCategory in (overweight, obese)', then: '速率先验证据上移，仍受安全限幅约束' },
     {

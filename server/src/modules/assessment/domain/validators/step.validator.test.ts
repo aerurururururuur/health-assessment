@@ -136,9 +136,14 @@ describe('StepValidator', () => {
     expect(message).toContain('目标方向「减脂」')
     expect(message).toContain('当前体重 80 kg、目标体重 80 kg')
     expect(message).toContain('低于当前体重至少 0.1 kg')
-    expect(
-      conflict(fullProfile({ goal: 'gain_weight', targetWeightKg: 72 }), 'identity'),
-    ).toContain('请返回第 2 步「身体数据」')
+    // 非「身体数据」步绝不拒绝：否则用户被要求去第 2 步修，却走不出第 1 步
+    expect(conflict(fullProfile({ goal: 'gain_weight', targetWeightKg: 72 }), 'identity')).toBe('')
+    expect(conflict(fullProfile({ goal: 'gain_weight', targetWeightKg: 72 }), 'body')).toContain(
+      '请修改下方目标体重',
+    )
+    expect(conflict(fullProfile({ goal: 'gain_weight', targetWeightKg: 72 }))).not.toContain(
+      '请修改下方目标体重',
+    )
     expect(conflict(fullProfile({ goal: 'maintain', targetWeightKg: 72 }), 'body')).toContain(
       '差值不超过 2 kg',
     )
