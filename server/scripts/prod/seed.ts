@@ -88,9 +88,15 @@ async function seedSession(sessionId: string, paid: boolean, now: number): Promi
 
   const entity = AssessmentSessionEntity.create(sessionId, now)
   const profile = { ...createEmptyProfile(sessionId, now) }
-  for (const [index, item] of DEMO_STEPS.entries()) {
+  for (const item of DEMO_STEPS) {
     entity.applyStep(item.step, now)
     Object.assign(profile, item.payload)
+  }
+  entity.markComputed(now)
+  // 会话必须先落库：步骤事件带 session_id 外键，空库播种时不能先写事件
+  const existing = await sessionRepo.findById(sessionId)
+  await sessionRepo.save(entity.toSnapshot(), existing === null ? null : existing.version)
+  for (const [index, item] of DEMO_STEPS.entries()) {
     await eventRepo.append(
       StepEventSchema.parse({
         eventId: `${sessionId}:${index + 1}`,
@@ -102,9 +108,6 @@ async function seedSession(sessionId: string, paid: boolean, now: number): Promi
       }),
     )
   }
-  entity.markComputed(now)
-  const existing = await sessionRepo.findById(sessionId)
-  await sessionRepo.save(entity.toSnapshot(), existing === null ? null : existing.version)
 
   profile.updatedAt = now
   await profileRepo.save(profile)
