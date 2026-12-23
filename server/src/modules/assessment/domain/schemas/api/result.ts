@@ -1,0 +1,37 @@
+/**
+ * @file 结果页差异化返回形状
+ * @author WorkBuddy
+ *
+ * 非会员响应采用独立白名单 Schema，受保护字段根本不进入序列化对象，
+ * 而不是置为 null 或交由前端隐藏。
+ */
+
+import { z } from 'zod'
+import { AssessmentResultSchema } from '../assessment.js'
+
+/** 非会员可见字段白名单。 */
+export const TeaserResultSchema = AssessmentResultSchema.pick({
+  sessionId: true,
+  bmi: true,
+  bmiCategory: true,
+  dailyCalories: true,
+}).extend({
+  access: z.literal('teaser'),
+  requiresSubscription: z.literal(true),
+  upsellMessage: z.string(),
+})
+export type TeaserResult = z.infer<typeof TeaserResultSchema>
+
+/** 会员完整结果。 */
+export const FullResultSchema = AssessmentResultSchema.extend({
+  access: z.literal('full'),
+  requiresSubscription: z.literal(false),
+})
+export type FullResult = z.infer<typeof FullResultSchema>
+
+/** 结果接口响应的判别联合。 */
+export const ResultResponseSchema = z.discriminatedUnion('access', [
+  TeaserResultSchema,
+  FullResultSchema,
+])
+export type ResultResponse = z.infer<typeof ResultResponseSchema>

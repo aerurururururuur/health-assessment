@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0f3d33" />
+    <title>健康测评 · 2 分钟定制你的健康节奏</title>
+    <meta name="description" content="基于身体数据与运动习惯，生成属于你的 BMI 评估、每日摄入建议与体重目标预测。" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="ambient ambient-a" aria-hidden="true"></div>
+    <div class="ambient ambient-b" aria-hidden="true"></div>
+
+    <header class="site-header">
+      <a class="brand" href="/" id="brandLink">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <circle cx="16" cy="16" r="13" stroke="currentColor" stroke-width="2" />
+            <path d="M9 17.5c2.2-4.2 4.4-6.3 7-6.3s4.8 2.1 7 6.3" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            <circle cx="16" cy="20.5" r="2.2" fill="currentColor" />
+          </svg>
+        </span>
+        <span class="brand-name">健康测评 <em>ASSESSMENT</em></span>
+      </a>
+      <div class="header-meta">
+        <span class="pill pill-soft">无需注册</span>
+        <span class="pill pill-soft">约 2 分钟</span>
+      </div>
+    </header>
+
+    <main class="shell">
+      <!-- 欢迎页 -->
+      <section class="view is-active" id="view-landing">
+        <div class="hero-grid">
+          <div class="hero-copy">
+            <span class="eyebrow"><span class="dot"></span> 个性化健康测评 · 服务端实时计算</span>
+            <h1>不用猜测，<br /><span class="accent">看见身体的方向</span></h1>
+            <p class="lead">
+              回答 3 组问题，我们会基于你的身体数据与运动频率，计算 BMI、每日建议摄入量，并推演通往目标体重的安全节奏。
+            </p>
+            <div class="cta-row">
+              <button class="btn btn-primary btn-lg" id="startBtn" type="button">
+                开始我的测评
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 10h11m0 0-4-4m4 4-4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+              <button class="btn btn-ghost btn-lg" id="resumeBtn" type="button" hidden>继续上次进度</button>
+            </div>
+            <div class="trust-row">
+              <span>✓ 分步自动保存，中途退出可恢复</span>
+              <span>✓ 结果由服务端统一计算</span>
+              <span>✓ 演示环境不采集真实身份信息</span>
+            </div>
+          </div>
+
+          <aside class="hero-card" aria-label="测评包含内容">
+            <div class="hero-card-head">
+              <span class="mini-label">你的专属报告将包含</span>
+              <span class="score-badge">3 步 · 2 min</span>
+            </div>
+            <ul class="feature-list">
+              <li>
+                <span class="feature-icon icon-mint">01</span>
+                <div><strong>BMI 与健康区间</strong><p>快速定位当前身体状态</p></div>
+              </li>
+              <li>
+                <span class="feature-icon icon-sand">02</span>
+                <div><strong>每日建议摄入量</strong><p>结合基础代谢与活动水平</p></div>
+              </li>
+              <li>
+                <span class="feature-icon icon-coral">03</span>
+                <div><strong>目标预测曲线</strong><p>按安全周速率推演达成日期</p></div>
+              </li>
+            </ul>
+            <div class="hero-card-foot">
+              <div class="avatars" aria-hidden="true"><i>A</i><i>L</i><i>M</i><i>Y</i></div>
+              <span>每一步都自动保存，随时接着填</span>
+            </div>
+          </aside>
+        </div>
+
+        <div class="demo-strip">
+          <span>想直接对比付费前后？</span>
+          <a href="?session=demo-free-session" id="demoFreeLink">打开未付费演示</a>
+          <span class="sep">·</span>
+          <a href="?session=demo-paid-session" id="demoPaidLink">打开已付费演示</a>
+        </div>
+      </section>
+
+      <!-- 测评表单 -->
+      <section class="view" id="view-form">
+        <div class="progress-wrap">
+          <div class="progress-head">
+            <span id="stepCounter">第 1 / 3 步</span>
+            <span id="stepTitle">先了解你一点</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+          <div class="progress-labels">
+            <span data-step-label="identity">基本信息</span>
+            <span data-step-label="body">身体数据</span>
+            <span data-step-label="activity">运动频率</span>
+          </div>
+        </div>
+
+        <form class="form-card" id="assessmentForm" novalidate>
+          <!-- Step 1 -->
+          <div class="step-panel" data-panel="identity">
+            <h2>你的性别与主要目标</h2>
+            <p class="step-desc">用于校准基础代谢计算与建议方向，不会公开显示。</p>
+            <div class="field-group">
+              <label class="field-label">性别</label>
+              <div class="choice-grid two" id="genderChoices">
+                <label class="choice">
+                  <input type="radio" name="gender" value="female" />
+                  <span class="choice-body"><span class="choice-emoji">♀</span><strong>女性</strong></span>
+                </label>
+                <label class="choice">
+                  <input type="radio" name="gender" value="male" />
+                  <span class="choice-body"><span class="choice-emoji">♂</span><strong>男性</strong></span>
+                </label>
+              </div>
+            </div>
+            <div class="field-group">
+              <label class="field-label">当下最想达成的目标</label>
+              <div class="choice-grid three" id="goalChoices">
+                <label class="choice">
+                  <input type="radio" name="goal" value="lose_weight" />
+                  <span class="choice-body"><strong>轻盈减脂</strong><small>稳步降低体重</small></span>
+                </label>
+                <label class="choice">
+                  <input type="radio" name="goal" value="gain_weight" />
+                  <span class="choice-body"><strong>健康增重</strong><small>增加肌肉与力量</small></span>
+                </label>
+                <label class="choice">
+                  <input type="radio" name="goal" value="maintain" />
+                  <span class="choice-body"><strong>维持状态</strong><small>保持当前节奏</small></span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Step 2 -->
+          <div class="step-panel" data-panel="body" hidden>
+            <h2>填写几项基础身体数据</h2>
+            <p class="step-desc">请按实际情况填写，范围越准确，推演越贴近你。</p>
+            <div class="number-grid">
+              <label class="num-field">
+                <span>年龄 <em>14–100 岁</em></span>
+                <div class="input-unit"><input id="field-age" name="age" type="number" inputmode="numeric" min="14" max="100" step="1" placeholder="28" /><em>岁</em></div>
+              </label>
+              <label class="num-field">
+                <span>身高 <em>100–250 cm</em></span>
+                <div class="input-unit"><input id="field-heightCm" name="heightCm" type="number" inputmode="decimal" min="100" max="250" step="0.1" placeholder="170" /><em>cm</em></div>
+              </label>
+              <label class="num-field">
+                <span>当前体重 <em>25–300 kg</em></span>
+                <div class="input-unit"><input id="field-weightKg" name="weightKg" type="number" inputmode="decimal" min="25" max="300" step="0.1" placeholder="65" /><em>kg</em></div>
+              </label>
+              <label class="num-field">
+                <span>目标体重 <em>25–300 kg</em></span>
+                <div class="input-unit"><input id="field-targetWeightKg" name="targetWeightKg" type="number" inputmode="decimal" min="25" max="300" step="0.1" placeholder="60" /><em>kg</em></div>
+              </label>
+            </div>
+            <div class="hint-box" id="bodyHint">提示：目标体重需与所选目标一致，且差距不超过当前体重的 50%。</div>
+          </div>
+
+          <!-- Step 3 -->
+          <div class="step-panel" data-panel="activity" hidden>
+            <h2>平时一周运动几次？</h2>
+            <p class="step-desc">活动系数会直接影响每日建议摄入量与能量缺口。</p>
+            <div class="choice-stack" id="activityChoices">
+              <label class="choice row-choice"><input type="radio" name="activityFrequency" value="sedentary" /><span class="choice-body"><strong>久坐为主</strong><small>几乎不运动，以办公 / 居家为主</small></span></label>
+              <label class="choice row-choice"><input type="radio" name="activityFrequency" value="light" /><span class="choice-body"><strong>轻度活动</strong><small>每周 1–3 次散步或轻训练</small></span></label>
+              <label class="choice row-choice"><input type="radio" name="activityFrequency" value="moderate" /><span class="choice-body"><strong>中度规律</strong><small>每周 3–5 次有氧或力量</small></span></label>
+              <label class="choice row-choice"><input type="radio" name="activityFrequency" value="active" /><span class="choice-body"><strong>高频训练</strong><small>每周 6–7 次系统性训练</small></span></label>
+              <label class="choice row-choice"><input type="radio" name="activityFrequency" value="very_active" /><span class="choice-body"><strong>高强度 / 体力工作</strong><small>每日高强度训练或体力劳动</small></span></label>
+            </div>
+          </div>
+
+          <div class="form-error" id="formError" role="alert" hidden></div>
+
+          <div class="form-actions">
+            <button class="btn btn-ghost" id="backBtn" type="button" hidden>上一步</button>
+            <button class="btn btn-primary" id="nextBtn" type="submit">
+              <span id="nextLabel">下一步</span>
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 10h11m0 0-4-4m4 4-4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+          <p class="autosave-note"><span class="save-dot"></span> 每完成一步自动同步至服务端，刷新或关闭页面后可继续</p>
+        </form>
+      </section>
+
+      <!-- 计算过渡 -->
+      <section class="view view-center" id="view-loading">
+        <div class="loading-card">
+          <div class="spinner" aria-hidden="true"></div>
+          <h2>正在生成你的健康评估…</h2>
+          <p>服务端正在计算 BMI、建议摄入量与安全目标曲线</p>
+        </div>
+      </section>
+
+      <!-- 结果页 -->
+      <section class="view" id="view-result">
+        <div class="result-head">
+          <div>
+            <span class="eyebrow"><span class="dot"></span> 你的专属评估报告</span>
+            <h1>这是属于你的<span class="accent">身体坐标</span></h1>
+            <p class="lead-sm" id="resultSubtitle">以下为基础评估。解锁会员可查看完整目标预测曲线与达成日期。</p>
+          </div>
+          <span class="result-badge" id="accessBadge">基础报告</span>
+        </div>
+
+        <div class="metrics-grid">
+          <article class="metric-card metric-hero">
+            <span class="metric-label">身体质量指数 · BMI</span>
+            <div class="metric-value" id="metricBmi">--</div>
+            <span class="metric-tag" id="metricCategory">--</span>
+            <div class="bmi-scale" aria-hidden="true">
+              <div class="bmi-bar"><span class="bmi-marker" id="bmiMarker"></span></div>
+              <div class="bmi-ticks"><span>偏轻</span><span>健康</span><span>超重</span><span>肥胖</span></div>
+            </div>
+          </article>
+          <article class="metric-card">
+            <span class="metric-label">每日建议摄入</span>
+            <div class="metric-value" id="metricCalories">--</div>
+            <span class="metric-unit">千卡 / 天 · 结合目标与活动水平</span>
+          </article>
+          <article class="metric-card metric-locked" id="metricTargetCard">
+            <span class="metric-label">预计达成日期</span>
+            <div class="metric-value locked-value" id="metricTargetDate">••••</div>
+            <span class="metric-unit" id="metricRate">解锁后查看安全周速率</span>
+          </article>
+        </div>
+
+        <article class="chart-card">
+          <div class="chart-head">
+            <div>
+              <h3>目标体重预测曲线</h3>
+              <p id="chartSubtitle">按安全速率逐周推演，避免激进节食带来的反弹</p>
+            </div>
+            <span class="chart-legend" id="chartLegend">会员可见</span>
+          </div>
+          <div class="chart-stage" id="chartStage"></div>
+          <div class="locked-overlay" id="lockedOverlay">
+            <div class="lock-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none"><rect x="5" y="10" width="14" height="10" rx="2.5" stroke="currentColor" stroke-width="1.8"/><path d="M8 10V7.5a4 4 0 1 1 8 0V10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            </div>
+            <h4>完整预测曲线已为你准备好</h4>
+            <p>解锁后可见逐周体重变化、预计达成日期与安全周速率</p>
+            <button class="btn btn-primary" id="overlayUnlockBtn" type="button">解锁完整报告</button>
+          </div>
+        </article>
+
+        <div class="upsell-banner" id="upsellBanner">
+          <div>
+            <span class="upsell-kicker">会员 · 30 天</span>
+            <h3 id="upsellMessage">解锁完整目标预测曲线与每周计划</h3>
+            <p>包含逐周推演曲线、预计达成日期、安全速率与个性化节奏建议。演示环境使用模拟支付，不会产生真实扣费。</p>
+          </div>
+          <div class="upsell-action">
+            <div class="price"><small>¥</small>99 <span>/ 30 天</span></div>
+            <button class="btn btn-primary btn-lg" id="unlockBtn" type="button">立即解锁</button>
+          </div>
+        </div>
+
+        <div class="result-footer">
+          <button class="btn btn-ghost" id="restartBtn" type="button">重新测评</button>
+          <span id="sessionTag"></span>
+        </div>
+      </section>
+    </main>
+
+    <!-- 模拟支付弹窗 -->
+    <div class="modal-backdrop" id="payModal" hidden>
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="payModalTitle">
+        <button class="modal-close" id="modalCloseBtn" type="button" aria-label="关闭">×</button>
+        <span class="eyebrow"><span class="dot"></span> 模拟支付确认</span>
+        <h2 id="payModalTitle">解锁你的完整健康计划</h2>
+        <div class="plan-summary">
+          <div><span>会员 · 30 天</span><strong>¥99.00</strong></div>
+          <div><span>支付方式</span><strong>模拟回调（不扣费）</strong></div>
+        </div>
+        <ul class="plan-benefits">
+          <li>✓ 完整逐周体重预测曲线</li>
+          <li>✓ 预计达成日期与安全周速率</li>
+          <li>✓ 可重复查看与分享本报告</li>
+        </ul>
+        <button class="btn btn-primary btn-lg btn-block" id="confirmPayBtn" type="button">确认模拟支付 ¥99</button>
+        <p class="modal-note">点击后调用 <code>POST /pay</code> 幂等回调接口并激活订阅，仅用于流程演示。</p>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" hidden></div>
+
+    <script src="/app.js" defer></script>
+  </body>
+</html>

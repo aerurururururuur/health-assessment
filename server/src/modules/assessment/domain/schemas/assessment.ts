@@ -1,0 +1,106 @@
+/**
+ * @file 测评核心数据形状（唯一真理源）
+ * @author WorkBuddy
+ *
+ * 所有数值字段拒绝字符串强制转换，避免 `"180"`、`"0x10"`、`NaN` 等
+ * 经隐式转换绕过业务边界；时间戳统一为 Unix 毫秒整数。
+ */
+
+import { z } from 'zod'
+
+/** 测评步骤标识。 */
+export const AssessmentStepSchema = z.enum(['identity', 'body', 'activity'])
+export type AssessmentStep = z.infer<typeof AssessmentStepSchema>
+
+/** 测评会话状态机。 */
+export const AssessmentStatusSchema = z.enum(['draft', 'in_progress', 'computed'])
+export type AssessmentStatus = z.infer<typeof AssessmentStatusSchema>
+
+/** 性别枚举。 */
+export const GenderSchema = z.enum(['male', 'female'])
+export type Gender = z.infer<typeof GenderSchema>
+
+/** 健康目标枚举。 */
+export const GoalSchema = z.enum(['lose_weight', 'gain_weight', 'maintain'])
+export type Goal = z.infer<typeof GoalSchema>
+
+/** 运动频率枚举。 */
+export const ActivityFrequencySchema = z.enum([
+  'sedentary',
+  'light',
+  'moderate',
+  'active',
+  'very_active',
+])
+export type ActivityFrequency = z.infer<typeof ActivityFrequencySchema>
+
+/** 订阅状态。 */
+export const SubscriptionStatusSchema = z.enum(['inactive', 'active', 'expired', 'refunded'])
+export type SubscriptionStatus = z.infer<typeof SubscriptionStatusSchema>
+
+/** 测评会话表形状，`version` 用于乐观锁。 */
+export const AssessmentSessionSchema = z.object({
+  id: z.string(),
+  status: AssessmentStatusSchema,
+  currentStep: AssessmentStepSchema.nullable(),
+  version: z.number().int().nonnegative(),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int(),
+})
+export type AssessmentSession = z.infer<typeof AssessmentSessionSchema>
+
+/** 分步增量档案形状；未填字段为 null。 */
+export const AssessmentProfileSchema = z.object({
+  sessionId: z.string(),
+  gender: GenderSchema.nullable(),
+  goal: GoalSchema.nullable(),
+  age: z.number().int().nullable(),
+  heightCm: z.number().finite().nullable(),
+  weightKg: z.number().finite().nullable(),
+  targetWeightKg: z.number().finite().nullable(),
+  activityFrequency: ActivityFrequencySchema.nullable(),
+  updatedAt: z.number().int(),
+})
+export type AssessmentProfile = z.infer<typeof AssessmentProfileSchema>
+
+/** 预测曲线单点。 */
+export const ProjectionPointSchema = z.object({
+  week: z.number().int().positive(),
+  weightKg: z.number().finite(),
+})
+export type ProjectionPoint = z.infer<typeof ProjectionPointSchema>
+
+/** 完整评估结果形状（含受保护字段）。 */
+export const AssessmentResultSchema = z.object({
+  sessionId: z.string(),
+  bmi: z.number().finite(),
+  bmiCategory: z.enum(['underweight', 'normal', 'overweight', 'obese']),
+  dailyCalories: z.number().int().positive(),
+  weeklyRateKg: z.number().finite(),
+  targetDate: z.number().int(),
+  projection: z.array(ProjectionPointSchema),
+  computedAt: z.number().int(),
+})
+export type AssessmentResult = z.infer<typeof AssessmentResultSchema>
+
+/** 订阅信息表形状。 */
+export const SubscriptionSchema = z.object({
+  sessionId: z.string(),
+  status: SubscriptionStatusSchema,
+  startedAt: z.number().int().nullable(),
+  expiresAt: z.number().int().nullable(),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int(),
+})
+export type Subscription = z.infer<typeof SubscriptionSchema>
+
+/** 支付事件流水表形状，以 `eventId` 保证回调幂等。 */
+export const PaymentEventSchema = z.object({
+  eventId: z.string(),
+  sessionId: z.string(),
+  amountCents: z.number().int().nonnegative(),
+  currency: z.string(),
+  status: z.enum(['succeeded', 'failed']),
+  createdAt: z.number().int(),
+})
+export type PaymentEvent = z.infer<typeof PaymentEventSchema>

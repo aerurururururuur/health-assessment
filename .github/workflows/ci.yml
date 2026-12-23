@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main, develop]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  quality-and-tests:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: health_assessment
+          POSTGRES_PASSWORD: health_assessment
+          POSTGRES_DB: health_assessment_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://health_assessment:health_assessment@localhost:5432/health_assessment_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - name: Prettier
+        run: npx prettier --check "src/**/*.ts" "scripts/**/*.ts"
+      - name: TypeScript check
+        run: npx tsc --noEmit
+      - name: Build
+        run: npm run build
+      - name: ESLint (含分层依赖规则)
+        run: npm run lint
+      - name: Apply migrations on empty database
+        run: npx tsx scripts/prod/migrate.ts
+      - name: Vitest (单元 + 架构守卫 + 真实 PG 集成)
+        run: npm test
+      - name: Seed demo sessions
+        run: npm run seed:demo
+      - name: Frontend script syntax
+        run: node --check ../web/app.js

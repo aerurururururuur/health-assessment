@@ -1,0 +1,60 @@
+# 健康测评服务端
+
+Node.js + TypeScript + Express 5 + PostgreSQL + Zod 4。架构规范见 [../AGENTS.md](../AGENTS.md)，完整 API、测试矩阵与部署说明见 [../README.md](../README.md)。
+
+## 启动
+
+```bash
+npm install
+cp .env.example .env      # 修改 DATABASE_URL
+npm run migrate           # 应用 SQL 迁移（幂等）
+npm run seed:demo         # 种入 demo-free-session / demo-paid-session
+npm run dev               # http://localhost:3000（同时托管 ../web 前端）
+```
+
+生产启动：`npm run build && npm run migrate && npm start`。健康检查 `GET /health`，Swagger UI `GET /docs`。
+
+## 质量门禁
+
+```bash
+npm run check   # prettier + tsc --noEmit + eslint + vitest
+npm test        # 仅测试（配置 DATABASE_URL 后自动启用真实 PG 集成测试）
+```
+
+集成测试内置安全闸：仅允许数据库名包含 `test` 或 `ci` 的库执行 `TRUNCATE`。
+
+## 分层与目录
+
+```
+src/
+├── index.ts                       应用组合根（静态前端、Swagger、路由、错误中间件）
+├── modules/
+│   ├── assessment/
+│   │   ├── domain/                schemas（唯一真理源）、entities、value-objects、validators、services、ports、errors
+│   │   ├── application/           用例：创建会话、分步保存、进度恢复、评估计算、结果鉴权、支付回调
+│   │   ├── infrastructure/        pgPool + 4 个仓储 + 事务化支付结算
+│   │   ├── presentation/          控制器、路由与 OpenAPI 注释
+│   │   └── compose.ts             模块组合根（唯一装配四层处）
+│   └── shared/                    统一响应、错误中间件、时钟与 ID 生成端口
+├── testkit/                       固定时钟、HTTP 辅助、PG 测试库辅助
+└── tests/
+    ├── architecture/              分层与 SSOT 守卫
+    └── integration/               真实 PostgreSQL + HTTP 全流程集成测试
+scripts/prod/
+├── migrate.ts                     顺序 SQL 迁移执行器
+├── migrations/001_init.sql        5 张核心表
+└── seed.ts                        演示会话播种（幂等）
+```
+
+## API 一览
+
+| 方法与路径 | 说明 | 用例 |
+|---|---|---|
+| `POST /api/assessment/sessions` | 服务端生成随机 sessionId | CreateSessionUseCase |
+| `POST /api/assessment/sessions/:sessionId/steps` | 分步保存增量数据 | SaveStepUseCase |
+| `GET /api/assessment/sessions/:sessionId/progress` | 进度恢复 | GetProgressUseCase |
+| `POST /api/assessment/sessions/:sessionId/assessment` | 触发评估计算 | ComputeResultUseCase |
+| `GET /api/assessment/sessions/:sessionId/result` | 按订阅状态差异化返回 | GetResultUseCase |
+| `POST /pay` | 模拟支付回调（事务 + 幂等） | PayUseCase |
+
+响应统一信封 `{ code, message, result }`，失败 `{ code, message, details? }`。完整 cURL 与错误码见 [根 README](../README.md#二api-文档)。

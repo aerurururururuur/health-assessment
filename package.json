@@ -1,0 +1,21 @@
+{
+  "name": "health-assessment",
+  "version": "0.1.0",
+  "private": true,
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "husky": "^9.1.7",
+    "lint-staged": "^15.5.1",
+    "prettier": "^3.9.6"
+  },
+  "scripts": {
+    "prepare": "husky",
+    "test": "echo '错误：禁止在根目录运行测试，请 cd server 后运行' && exit 1",
+    "check": "echo '错误：禁止在根目录运行 check，请进入子项目' && exit 1",
+    "lint": "echo '错误：禁止在根目录运行 lint，请进入子项目' && exit 1",
+    "build": "echo '错误：禁止在根目录运行 build，请进入子项目' && exit 1"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,jsx,json,md,sql}": "prettier --write"
+  }
+}

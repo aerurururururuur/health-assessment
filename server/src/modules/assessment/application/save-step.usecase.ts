@@ -1,0 +1,67 @@
+/**
+ * @file 分步保存用例
+ * @author WorkBuddy
+ */
+
+import type { TimeProvider } from '../../shared/domain/ports/index.js'
+import { AssessmentSessionEntity } from '../domain/entities/index.js'
+import { ConcurrentUpdateError } from '../domain/errors/index.js'
+import type { ProfileRepository, SessionRepository } from '../domain/ports/index.js'
+import {
+  AssessmentProfileSchema,
+  SaveStepRequestSchema,
+  SaveStepResponseSchema,
+  type SaveStepResponse,
+} from '../domain/schemas/index.js'
+import { createEmptyProfile } from '../domain/services/index.js'
+import type { StepValidator } from '../domain/validators/index.js'
+
+/** 分步保存用例所需的端口集合。 */
+export interface SaveStepDeps {
+  sessionRepository: SessionRepository
+  profileRepository: ProfileRepository
+  validator: StepValidator
+  timeProvider: TimeProvider
+}
+
+/** 校验增量数据、合并档案并以乐观锁持久化一步进度。 */
+export class SaveStepUseCase {
+  readonly #deps: SaveStepDeps
+
+  constructor(deps: SaveStepDeps) {
+    this.#deps = deps
+  }
+
+  /** 保存指定步骤，返回合并后的会话与档案。 */
+  async execute(sessionId: string, rawBody: unknown): Promise<SaveStepResponse> {
+    const body = SaveStepRequestSchema.parse(rawBody)
+    const fields = this.#deps.validator.validateStep(body.step, body.data)
+    const now = this.#deps.timeProvider.now()
+
+    const existing = await this.#deps.sessionRepository.findById(sessionId)
+    const entity =
+      existing === null
+        ? AssessmentSessionEntity.create(sessionId, now)
+        : new AssessmentSessionEntity(existing)
+    if (body.expectedVersion !== undefined && !entity.versionMatches(body.expectedVersion)) {
+      throw new ConcurrentUpdateError()
+    }
+
+    const currentProfile =
+      (await this.#deps.profileRepository.findBySessionId(sessionId)) ??
+      createEmptyProfile(sessionId, now)
+    const mergedProfile = AssessmentProfileSchema.parse({
+      ...currentProfile,
+      ...fields,
+      updatedAt: now,
+    })
+
+    entity.applyStep(body.step, now)
+    const session = await this.#deps.sessionRepository.save(
+      entity.toSnapshot(),
+      existing === null ? null : existing.version,
+    )
+    const profile = await this.#deps.profileRepository.save(mergedProfile)
+    return SaveStepResponseSchema.parse({ session, profile })
+  }
+}
