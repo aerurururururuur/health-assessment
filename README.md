@@ -9,7 +9,7 @@
 - **测试**：Vitest（单元测试 + 架构守卫 + 真实 PostgreSQL HTTP 集成测试），GitHub Actions 自动运行
 - **架构**：清洁架构四层 + 数据形状单一真实来源（SSOT），详见 [AGENTS.md](AGENTS.md) 与 [docs/conventions/](docs/conventions/README.md)
 
-> 线上链接：部署后填入 `<你的公网 URL>`；部署步骤见文末「0 元上线」。
+> **线上链接**：https://health-assessment-75947.app.workbuddy.host/?sharecode=65BCZUQO2O （公网可访问，已预置 `demo-free-session` / `demo-paid-session`；链接自带 `sharecode`，直接调用 API 时需附上，见下文）
 
 ---
 
@@ -58,46 +58,48 @@ npm run dev                   # http://localhost:3000
 ### 可重放 cURL 全流程
 
 ```bash
-BASE=http://localhost:3000   # 线上验收时改成 https://<service>.onrender.com
+BASE=https://health-assessment-75947.app.workbuddy.host
+SC="sharecode=65BCZUQO2O"   # 线上分享链接自带；本地演示时设 BASE=http://localhost:3000 且 SC=""
 
 # 1. 创建会话（身份由服务端生成，请求体不能指定 sessionId）
-SID=$(curl -s -X POST "$BASE/api/assessment/sessions" | node -pe "JSON.parse(require('fs').readFileSync(0,'utf8')).result.id")
+SID=$(curl -s -X POST "$BASE/api/assessment/sessions?$SC" | node -pe "JSON.parse(require('fs').readFileSync(0,'utf8')).result.id")
 
 # 2. 分步保存（可乱序；带 expectedVersion 可启用乐观锁）
-curl -s -X POST "$BASE/api/assessment/sessions/$SID/steps" -H 'Content-Type: application/json' \
+curl -s -X POST "$BASE/api/assessment/sessions/$SID/steps?$SC" -H 'Content-Type: application/json' \
   -d '{"step":"identity","data":{"gender":"male","goal":"lose_weight"}}'
-curl -s -X POST "$BASE/api/assessment/sessions/$SID/steps" -H 'Content-Type: application/json' \
+curl -s -X POST "$BASE/api/assessment/sessions/$SID/steps?$SC" -H 'Content-Type: application/json' \
   -d '{"step":"body","data":{"age":30,"heightCm":175,"weightKg":80,"targetWeightKg":72}}'
-curl -s -X POST "$BASE/api/assessment/sessions/$SID/steps" -H 'Content-Type: application/json' \
+curl -s -X POST "$BASE/api/assessment/sessions/$SID/steps?$SC" -H 'Content-Type: application/json' \
   -d '{"step":"activity","data":{"activityFrequency":"moderate"}}'
 
 # 3. 中断恢复
-curl -s "$BASE/api/assessment/sessions/$SID/progress"
+curl -s "$BASE/api/assessment/sessions/$SID/progress?$SC"
 
 # 4. 服务端评估计算
-curl -s -X POST "$BASE/api/assessment/sessions/$SID/assessment"
+curl -s -X POST "$BASE/api/assessment/sessions/$SID/assessment?$SC"
 
 # 5. 非会员结果（脱敏：无 projection / targetDate / weeklyRateKg）
-curl -s "$BASE/api/assessment/sessions/$SID/result"
+curl -s "$BASE/api/assessment/sessions/$SID/result?$SC"
 
 # 6. 模拟支付回调（eventId 为幂等键，金额 9900 分 = ¥99）
-curl -s -X POST "$BASE/pay" -H 'Content-Type: application/json' \
+curl -s -X POST "$BASE/pay?$SC" -H 'Content-Type: application/json' \
   -d "{\"eventId\":\"evt-$SID\",\"sessionId\":\"$SID\",\"amountCents\":9900,\"currency\":\"CNY\",\"status\":\"succeeded\"}"
 
 # 7. 会员结果（完整）
-curl -s "$BASE/api/assessment/sessions/$SID/result"
+curl -s "$BASE/api/assessment/sessions/$SID/result?$SC"
 ```
 
 ### 已支付测试 sessionId 的对比调用
 
 ```bash
-BASE=http://localhost:3000   # 线上验收时改成 https://<service>.onrender.com
+BASE=https://health-assessment-75947.app.workbuddy.host
+SC="sharecode=65BCZUQO2O"
 
 # 未付费：只包含 sessionId / bmi / bmiCategory / dailyCalories / access / requiresSubscription / upsellMessage
-curl -s "$BASE/api/assessment/sessions/demo-free-session/result"
+curl -s "$BASE/api/assessment/sessions/demo-free-session/result?$SC"
 
 # 已付费：额外包含 weeklyRateKg / targetDate / projection / computedAt
-curl -s "$BASE/api/assessment/sessions/demo-paid-session/result"
+curl -s "$BASE/api/assessment/sessions/demo-paid-session/result?$SC"
 ```
 
 错误码：`40000` 参数不合法、`40001` 步骤业务规则、`40201` 支付校验失败、`40401` 会话不存在、`40901` 状态不允许、`40902` 未评估、`40903` 并发版本冲突、`50100` 未实现能力。
@@ -229,17 +231,20 @@ expect(result.projection).toBeUndefined()
 
 ## 六、0 元上线（公网可访问链接）
 
-推荐 **Neon Free（PostgreSQL）+ Render Free（Web Service）**，全程不需要信用卡、不需要买域名：
+**已上线**：https://health-assessment-75947.app.workbuddy.host/?sharecode=65BCZUQO2O ，全程 0 元，不需要信用卡与域名。
 
-1. 代码推到 GitHub 仓库。
-2. 在 [neon.tech](https://neon.tech) 创建免费 Postgres，在控制台 **Connection Details** 复制带 `-pooler` 的连接串（`?sslmode=require`）。
-   - 控制台有时会额外给出一个连接向导（`neon login` / `neon init ... --services postgres` / `neon deploy`）。那是 Neon CLI 把连接串写进本地 `.env` 的**可选**流程；本项目用 `pg` 直连、只需要 `DATABASE_URL` 一个环境变量，部署时环境变量在 Render 面板填写即可，**不需要安装 Neon CLI，也不需要跑 `neon deploy`**。切勿把含密码的连接串提交进仓库。
-3. 在 [render.com](https://render.com) 选择 **Blueprint** 导入本仓的 `render.yaml`，`DATABASE_URL` 填入上一步连接串。
-   - 构建命令已包含 `npm run build && npm run migrate && npm run seed:demo`，上线即自带两个演示会话。
-   - 健康检查 `/health`，启动后得到 `https://<service>.onrender.com`。
-4. 验收：无痕窗口从第一步走到付费弹窗 → 调 `/pay` → 对比 `GET /result`；再用 `?session=demo-free-session` 与 `?session=demo-paid-session` 复核差异化返回。
+实际采用 **Neon Free（PostgreSQL）+ WorkBuddy 应用发布（单端口 HTTP 服务）**：
 
-免费层说明：Neon 闲置 5 分钟休眠、请求时自动唤醒；Render 免费 Web Service 闲置 15 分钟休眠、首次访问有约 30–60 秒冷启动。**不要选 Supabase Free**（闲置一周暂停项目需手动恢复）或 **Render 免费 Postgres**（30 天后过期）。提交前用不同网络各点开一次完整跑一遍。
+1. Neon 控制台创建免费 Postgres（区域 `aws-ap-southeast-1`，PG 18），用 `neon connection-string --pooled` 取带 `-pooler` 的连接串（`sslmode=require`）。
+   - 连接串只写入本地 `server/.env` 的 `DATABASE_URL`，该文件已被 `.gitignore` 忽略，**不入库、不出现在文档里**；`server/.env.example` 只保留占位符。
+   - 控制台给出的连接向导（`neon login` / `neon init ... --services postgres` / `neon deploy`）是把连接串写进本地 `.env` 的**可选**流程；本项目用 `pg` 直连、只需一个 `DATABASE_URL`，无需执行 `neon deploy`。
+2. 在**线上库**执行 `npm run migrate` 与 `npm run seed:demo`，建 6 张表并种入两个演示会话（脚本幂等）。
+3. 发布整个仓库目录，`installCmd` 为 `cd server && npm install`、`startCmd` 为 `cd server && npm run build && npm start`；服务读取 `PORT` 环境变量，`web/` 与编译产物 `dist/` 的相对路径由 `../../web` 解析。
+4. 线上验收：无痕窗口从第一步走到付费弹窗 → 调 `/pay` → 对比 `GET /result`；用 `?session=demo-free-session` 与 `?session=demo-paid-session` 复核差异化返回；`demo-paid-session` 即已支付的测试 sessionId。
+
+**备选方案**：`render.yaml` 支持在 [render.com](https://render.com) 用 Blueprint 一键重建（构建命令已含 build / migrate / seed），适合需要自定义域名或自行托管时使用。
+
+免费层说明：Neon 闲置休眠、请求时自动唤醒；Render 免费 Web Service 闲置 15 分钟休眠、首次访问有约 30–60 秒冷启动。**不要选 Supabase Free**（闲置一周暂停项目需手动恢复）或 **Render 免费 Postgres**（30 天后过期）。提交前用不同网络各点开一次完整跑一遍。
 
 ---
 
