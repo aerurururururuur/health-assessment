@@ -1,6 +1,6 @@
 # 健康测评系统（全栈挑战交付）
 
-[![CI](https://github.com/aerurururururuur/health-assessment/actions/workflows/ci.yml/badge.svg)](https://github.com/aerurururururuur/health-assessment/actions/workflows/ci.yml)
+[![CI](https://github.com/aerurururururuur/health-assessment/workflows/CI/badge.svg?branch=main)](https://github.com/aerurururururuur/health-assessment/actions/workflows/ci.yml)
 
 把一次看似简单的健康测评，做成从数据库建模、分步持久化、服务端评估、订阅鉴权到幂等支付回调的完整工程闭环，并用自动化测试证明每一步都成立。
 
@@ -58,7 +58,7 @@ npm run dev                   # http://localhost:3000
 ### 可重放 cURL 全流程
 
 ```bash
-BASE=http://localhost:3000
+BASE=http://localhost:3000   # 线上验收时改成 https://<service>.onrender.com
 
 # 1. 创建会话（身份由服务端生成，请求体不能指定 sessionId）
 SID=$(curl -s -X POST "$BASE/api/assessment/sessions" | node -pe "JSON.parse(require('fs').readFileSync(0,'utf8')).result.id")
@@ -91,11 +91,13 @@ curl -s "$BASE/api/assessment/sessions/$SID/result"
 ### 已支付测试 sessionId 的对比调用
 
 ```bash
+BASE=http://localhost:3000   # 线上验收时改成 https://<service>.onrender.com
+
 # 未付费：只包含 sessionId / bmi / bmiCategory / dailyCalories / access / requiresSubscription / upsellMessage
-curl -s http://localhost:3000/api/assessment/sessions/demo-free-session/result
+curl -s "$BASE/api/assessment/sessions/demo-free-session/result"
 
 # 已付费：额外包含 weeklyRateKg / targetDate / projection / computedAt
-curl -s http://localhost:3000/api/assessment/sessions/demo-paid-session/result
+curl -s "$BASE/api/assessment/sessions/demo-paid-session/result"
 ```
 
 错误码：`40000` 参数不合法、`40001` 步骤业务规则、`40201` 支付校验失败、`40401` 会话不存在、`40901` 状态不允许、`40902` 未评估、`40903` 并发版本冲突、`50100` 未实现能力。
