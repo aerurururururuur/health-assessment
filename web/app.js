@@ -278,6 +278,11 @@
       showView('result')
     } catch (error) {
       // 生成失败必须退回表单并显示服务端原因，不能永久卡在加载态
+      const details = error.details || {}
+      const badStep = state.flow.steps.findIndex((step) =>
+        step.fields.some((field) => Object.prototype.hasOwnProperty.call(details, field.id)),
+      )
+      if (badStep >= 0) state.stepIndex = badStep
       showView('form')
       renderStep()
       showError(formatDetails(error.details) || error.message || '生成报告失败，请检查所填内容')
