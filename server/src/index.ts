@@ -4,7 +4,7 @@
  */
 
 import 'dotenv/config'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import cors from 'cors'
@@ -24,6 +24,10 @@ export const APP_CONFIG = {
   upsellMessage: '解锁完整目标预测曲线与每周计划',
 }
 
+/** SHA-256 输入指纹；领域层只认函数类型，具体哈希实现由组合根注入。 */
+export const INPUT_FINGERPRINT = (value: string): string =>
+  createHash('sha256').update(value).digest('hex')
+
 const WEB_ROOT = path.resolve(import.meta.dirname, '../../web')
 
 /** 组装 Express 应用，供启动与集成测试共用。 */
@@ -32,7 +36,7 @@ export function createApp() {
   app.disable('x-powered-by')
   const clock = { now: () => Date.now() }
   const idGenerator = { generate: randomUUID }
-  const assessment = createAssessmentModule(APP_CONFIG, clock, idGenerator)
+  const assessment = createAssessmentModule(APP_CONFIG, clock, idGenerator, INPUT_FINGERPRINT)
 
   app.use(cors())
   app.use(express.json({ limit: '16kb' }))

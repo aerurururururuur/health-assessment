@@ -6,11 +6,16 @@
 import type { TimeProvider } from '../../shared/domain/ports/index.js'
 import { AssessmentSessionEntity } from '../domain/entities/index.js'
 import { ConcurrentUpdateError, SessionNotFoundError } from '../domain/errors/index.js'
-import type { ProfileRepository, SessionRepository } from '../domain/ports/index.js'
+import type {
+  ProfileRepository,
+  SessionRepository,
+  StepEventRepository,
+} from '../domain/ports/index.js'
 import {
   AssessmentProfileSchema,
   SaveStepRequestSchema,
   SaveStepResponseSchema,
+  StepEventSchema,
   type SaveStepResponse,
 } from '../domain/schemas/index.js'
 import { createEmptyProfile } from '../domain/services/index.js'
@@ -20,6 +25,7 @@ import type { StepValidator } from '../domain/validators/index.js'
 export interface SaveStepDeps {
   sessionRepository: SessionRepository
   profileRepository: ProfileRepository
+  stepEventRepository: StepEventRepository
   validator: StepValidator
   timeProvider: TimeProvider
 }
@@ -60,6 +66,17 @@ export class SaveStepUseCase {
     entity.applyStep(body.step, now)
     const session = await this.#deps.sessionRepository.save(entity.toSnapshot(), existing.version)
     const profile = await this.#deps.profileRepository.save(mergedProfile)
+    // 成功的状态迁移才追加不可变事件，形成可回放的进度证据链
+    await this.#deps.stepEventRepository.append(
+      StepEventSchema.parse({
+        eventId: `${sessionId}:${session.version}`,
+        sessionId,
+        step: body.step,
+        payload: fields,
+        version: session.version,
+        receivedAt: now,
+      }),
+    )
     return SaveStepResponseSchema.parse({ session, profile })
   }
 }

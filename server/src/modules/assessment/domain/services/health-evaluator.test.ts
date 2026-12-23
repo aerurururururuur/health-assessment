@@ -92,13 +92,15 @@ describe('HealthEvaluator', () => {
     expect(result.projection.at(-1)?.weightKg).toBeLessThanOrEqual(66)
   })
 
-  it('预测速率被限制在安全区间，预测日期不超过 52 周', () => {
+  it('预测速率为后验下分位数并受安全限幅，预测日期不超过 52 周', () => {
     const smallDelta = evaluator.evaluate(
       completeProfile({ weightKg: 75, targetWeightKg: 70 }),
       now,
     )
-    expect(smallDelta.weeklyRateKg).toBe(config.minWeeklyRateKg)
-    expect(smallDelta.projection.length).toBe(20)
+    expect(smallDelta.weeklyRateKg).toBeGreaterThanOrEqual(config.minWeeklyRateKg)
+    expect(smallDelta.weeklyRateKg).toBeLessThanOrEqual(config.maxWeeklyRateKg)
+    expect(smallDelta.weeklyRateKg).toBeCloseTo(smallDelta.explain.posterior.lowerBoundKgPerWeek, 3)
+    expect(smallDelta.explain.decision.clampedTo).toBe('none')
 
     const largeDelta = evaluator.evaluate(
       completeProfile({ weightKg: 100, targetWeightKg: 60 }),
@@ -108,6 +110,62 @@ describe('HealthEvaluator', () => {
     expect(largeDelta.weeklyRateKg).toBeLessThanOrEqual(config.maxWeeklyRateKg)
     expect(largeDelta.projection.length).toBeLessThanOrEqual(52)
     expect(largeDelta.targetDate - now).toBeLessThanOrEqual(52 * 7 * 24 * 60 * 60 * 1000)
+  })
+
+  it('暴露完整贝叶斯解释链与可复现元数据', () => {
+    const result = evaluator.evaluate(completeProfile(), now)
+    expect(result.algorithmVersion).toBe('bayes-v1')
+    expect(result.explain.algorithmVersion).toBe('bayes-v1')
+    expect(result.explain.formula).toContain('λ_post')
+    expect(result.explain.evidence.length).toBe(5)
+    expect(result.explain.evidence.map((item) => item.source)).toEqual([
+      'activityFrequency',
+      'bmiCategory',
+      'age',
+      'goalMagnitude',
+      'gender',
+    ])
+    expect(result.explain.posterior.precision).toBeGreaterThan(result.explain.prior.precision)
+    expect(result.explain.posterior.sdKgPerWeek).toBeLessThan(result.explain.prior.sdKgPerWeek)
+    expect(result.explain.decision.disclaimer).toContain('非临床结论')
+    expect(result.inputSnapshot).toEqual({
+      gender: 'male',
+      goal: 'lose_weight',
+      age: 30,
+      heightCm: 175,
+      weightKg: 80,
+      targetWeightKg: 72,
+      activityFrequency: 'moderate',
+    })
+    expect(result.inputHash).toMatch(/^[0-9a-f]{8}$/)
+  })
+
+  it('输入指纹对计算输入敏感，但对会话标识与时间戳不敏感', () => {
+    const base = evaluator.evaluate(completeProfile(), now)
+    const same = evaluator.evaluate(
+      completeProfile({ sessionId: 'other', updatedAt: now + 1 }),
+      now,
+    )
+    const changed = evaluator.evaluate(completeProfile({ weightKg: 81 }), now)
+    expect(same.inputHash).toBe(base.inputHash)
+    expect(changed.inputHash).not.toBe(base.inputHash)
+  })
+
+  it('置信带始终包住主曲线与后验均值曲线，且终值收敛到目标体重', () => {
+    for (const profile of [
+      completeProfile(),
+      completeProfile({ goal: 'gain_weight', weightKg: 60, targetWeightKg: 66 }),
+      completeProfile({ goal: 'maintain', weightKg: 70, targetWeightKg: 70 }),
+    ]) {
+      const result = evaluator.evaluate(profile, now)
+      for (const point of result.projection) {
+        expect(point.lowerKg).toBeLessThanOrEqual(point.weightKg)
+        expect(point.upperKg).toBeGreaterThanOrEqual(point.weightKg)
+        expect(point.lowerKg).toBeLessThanOrEqual(point.expectedKg)
+        expect(point.upperKg).toBeGreaterThanOrEqual(point.expectedKg)
+      }
+      expect(result.projection.at(-1)?.weightKg).toBe(profile.targetWeightKg)
+    }
   })
 
   it('极端允许边界仍产出有限且合法的结果', () => {

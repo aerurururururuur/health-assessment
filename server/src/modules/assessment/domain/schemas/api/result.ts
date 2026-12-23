@@ -9,6 +9,20 @@
 import { z } from 'zod'
 import { AssessmentResultSchema } from '../assessment.js'
 
+/** 脱敏策略版本与受保护字段清单（单一真实源，供接口与策略自证共用）。 */
+export const ACCESS_POLICY_VERSION = 'field-whitelist-v2'
+export const TEASER_FIELDS = ['sessionId', 'bmi', 'bmiCategory', 'dailyCalories'] as const
+export const LOCKED_FIELDS = [
+  'projection',
+  'targetDate',
+  'weeklyRateKg',
+  'explain',
+  'algorithmVersion',
+  'inputSnapshot',
+  'inputHash',
+  'computedAt',
+] as const
+
 /** 非会员可见字段白名单。 */
 export const TeaserResultSchema = AssessmentResultSchema.pick({
   sessionId: true,
@@ -19,6 +33,8 @@ export const TeaserResultSchema = AssessmentResultSchema.pick({
   access: z.literal('teaser'),
   requiresSubscription: z.literal(true),
   upsellMessage: z.string(),
+  policyVersion: z.literal(ACCESS_POLICY_VERSION),
+  lockedFields: z.array(z.string()),
 })
 export type TeaserResult = z.infer<typeof TeaserResultSchema>
 

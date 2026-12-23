@@ -14,6 +14,8 @@ import type {
   SubscriptionRepository,
 } from '../domain/ports/index.js'
 import {
+  ACCESS_POLICY_VERSION,
+  LOCKED_FIELDS,
   ResultResponseSchema,
   TeaserResultSchema,
   type AssessmentConfig,
@@ -68,6 +70,8 @@ export class GetResultUseCase {
       access: 'teaser',
       requiresSubscription: true,
       upsellMessage: this.#deps.config.upsellMessage,
+      policyVersion: ACCESS_POLICY_VERSION,
+      lockedFields: [...LOCKED_FIELDS],
     })
   }
 }

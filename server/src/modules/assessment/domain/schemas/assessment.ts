@@ -7,6 +7,7 @@
  */
 
 import { z } from 'zod'
+import { BayesExplainSchema } from './bayes.js'
 
 /** 测评步骤标识。 */
 export const AssessmentStepSchema = z.enum(['identity', 'body', 'activity'])
@@ -63,14 +64,21 @@ export const AssessmentProfileSchema = z.object({
 })
 export type AssessmentProfile = z.infer<typeof AssessmentProfileSchema>
 
-/** 预测曲线单点。 */
+/** 预测曲线单点：主曲线为后验保守速率，另带后验均值与置信带。 */
 export const ProjectionPointSchema = z.object({
   week: z.number().int().positive(),
   weightKg: z.number().finite(),
+  expectedKg: z.number().finite(),
+  lowerKg: z.number().finite(),
+  upperKg: z.number().finite(),
 })
 export type ProjectionPoint = z.infer<typeof ProjectionPointSchema>
 
-/** 完整评估结果形状（含受保护字段）。 */
+/** 参与计算的输入快照，按固定键顺序序列化后生成指纹。 */
+export const InputSnapshotSchema = z.record(z.string(), z.union([z.number(), z.string(), z.null()]))
+export type InputSnapshot = z.infer<typeof InputSnapshotSchema>
+
+/** 完整评估结果形状（含受保护字段），可复现：版本 + 输入快照 + 指纹 + 解释链。 */
 export const AssessmentResultSchema = z.object({
   sessionId: z.string(),
   bmi: z.number().finite(),
@@ -80,6 +88,10 @@ export const AssessmentResultSchema = z.object({
   targetDate: z.number().int(),
   projection: z.array(ProjectionPointSchema),
   computedAt: z.number().int(),
+  algorithmVersion: z.string(),
+  inputSnapshot: InputSnapshotSchema,
+  inputHash: z.string(),
+  explain: BayesExplainSchema,
 })
 export type AssessmentResult = z.infer<typeof AssessmentResultSchema>
 

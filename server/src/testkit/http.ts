@@ -45,13 +45,16 @@ export async function startTestServer(app: Express): Promise<TestServer> {
 export async function api(
   baseUrl: string,
   endpoint: string,
-  init?: { method?: string; body?: unknown },
+  init?: { method?: string; body?: unknown; headers?: Record<string, string> },
 ): Promise<ApiResponse> {
+  const headers: Record<string, string> = { ...(init?.headers ?? {}) }
+  if (init?.body !== undefined) {
+    headers['Content-Type'] = 'application/json'
+  }
   const request: RequestInit = {
     method: init?.method ?? 'GET',
-    ...(init?.body === undefined
-      ? {}
-      : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(init.body) }),
+    ...(Object.keys(headers).length === 0 ? {} : { headers }),
+    ...(init?.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   }
   const response = await fetch(`${baseUrl}${endpoint}`, request)
   const body = (await response.json()) as ApiResponse['body']

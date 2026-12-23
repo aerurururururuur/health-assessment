@@ -39,6 +39,10 @@ function expectTeaser(result: Record<string, unknown> | undefined): void {
   expect(result).not.toHaveProperty('targetDate')
   expect(result).not.toHaveProperty('weeklyRateKg')
   expect(result).not.toHaveProperty('computedAt')
+  expect(result).not.toHaveProperty('explain')
+  expect(result).not.toHaveProperty('inputHash')
+  expect(result?.['policyVersion']).toBe('field-whitelist-v2')
+  expect(result?.['lockedFields']).toContain('projection')
   expect(typeof result?.['upsellMessage']).toBe('string')
 }
 
@@ -49,6 +53,9 @@ function expectFull(result: Record<string, unknown> | undefined): void {
   expect((result?.['projection'] as unknown[]).length).toBeGreaterThan(0)
   expect(typeof result?.['targetDate']).toBe('number')
   expect(typeof result?.['weeklyRateKg']).toBe('number')
+  expect(result?.['algorithmVersion']).toBe('bayes-v1')
+  expect(typeof result?.['inputHash']).toBe('string')
+  expect(result?.['explain']).toMatchObject({ algorithmVersion: 'bayes-v1' })
 }
 
 describeWithDb('测评全流程（真实 PostgreSQL + HTTP）', () => {
@@ -410,5 +417,145 @@ describeWithDb('测评全流程（真实 PostgreSQL + HTTP）', () => {
       },
     })
     expect(hijack.status).toBe(402)
+  })
+
+  it('事件溯源可重放，流程定义与脱敏策略可自证', async () => {
+    const sessionId = await newSession()
+    const flow = await api(server.baseUrl, '/api/assessment/flow')
+    expect(flow.status).toBe(200)
+    expect(flow.body.result?.['version']).toBe('flow-v2')
+    expect((flow.body.result?.['steps'] as unknown[]).length).toBe(3)
+
+    const access = await api(server.baseUrl, `/api/assessment/sessions/${sessionId}/access`)
+    expect(access.status).toBe(200)
+    expect(access.body.result?.['lockedFields']).toContain('projection')
+    expect(access.body.result).not.toHaveProperty('bmi')
+
+    const empty = await api(server.baseUrl, `/api/assessment/sessions/${sessionId}/timeline`)
+    expect(empty.body.result?.['consistent']).toBe(true)
+    expect((empty.body.result?.['events'] as unknown[]).length).toBe(0)
+
+    for (const step of [IDENTITY, BODY, ACTIVITY]) {
+      const res = await api(server.baseUrl, `/api/assessment/sessions/${sessionId}/steps`, {
+        method: 'POST',
+        body: step,
+      })
+      expect(res.status).toBe(200)
+    }
+    const timeline = await api(server.baseUrl, `/api/assessment/sessions/${sessionId}/timeline`)
+    expect(timeline.status).toBe(200)
+    expect((timeline.body.result?.['events'] as unknown[]).length).toBe(3)
+    expect(timeline.body.result?.['consistent']).toBe(true)
+    expect(timeline.body.result?.['replayedProfile']).toMatchObject({
+      gender: 'male',
+      goal: 'lose_weight',
+      age: 30,
+      activityFrequency: 'moderate',
+    })
+    const rows = await getPool().query(
+      'SELECT COUNT(*)::int AS count FROM assessment_step_events WHERE session_id = $1',
+      [sessionId],
+    )
+    expect(rows.rows[0]?.['count']).toBe(3)
+  })
+
+  it('贝叶斯结果可复现：解释链、输入指纹与置信带确实落库', async () => {
+    const sessionId = await newSession()
+    await completeAssessment(sessionId)
+    const payBody = {
+      eventId: `evt-${sessionId}`,
+      sessionId,
+      amountCents: 9900,
+      currency: 'CNY',
+      status: 'succeeded',
+    }
+    expect((await api(server.baseUrl, '/pay', { method: 'POST', body: payBody })).status).toBe(200)
+    const full = await api(server.baseUrl, `/api/assessment/sessions/${sessionId}/result`)
+    expectFull(full.body.result)
+    const projection = full.body.result?.['projection'] as Record<string, unknown>[]
+    for (const point of projection) {
+      expect(Number(point['lowerKg'])).toBeLessThanOrEqual(Number(point['weightKg']))
+      expect(Number(point['upperKg'])).toBeGreaterThanOrEqual(Number(point['weightKg']))
+    }
+    const dbResult = await getPool().query(
+      `SELECT algorithm_version, input_snapshot, input_hash, bayes_explain, projection
+       FROM assessment_results WHERE session_id = $1`,
+      [sessionId],
+    )
+    const row = dbResult.rows[0]
+    expect(row?.['algorithm_version']).toBe('bayes-v1')
+    expect(row?.['input_hash']).toBe(full.body.result?.['inputHash'])
+    expect(row?.['bayes_explain']).toMatchObject({ algorithmVersion: 'bayes-v1' })
+    expect(Object.keys(row?.['input_snapshot'] ?? {}).sort()).toEqual(
+      [
+        'activityFrequency',
+        'age',
+        'gender',
+        'goal',
+        'heightCm',
+        'targetWeightKg',
+        'weightKg',
+      ].sort(),
+    )
+    expect((row?.['projection'] as unknown[]).length).toBeGreaterThan(0)
+
+    const again = await api(server.baseUrl, `/api/assessment/sessions/${sessionId}/assessment`, {
+      method: 'POST',
+    })
+    expect(again.body.result?.['inputHash']).toBe(full.body.result?.['inputHash'])
+  })
+
+  it('Idempotency-Key 请求级幂等：重放不改状态，换请求体显式冲突', async () => {
+    const sessionId = await newSession()
+    const key = 'idem-steps-1'
+    const first = await api(server.baseUrl, `/api/assessment/sessions/${sessionId}/steps`, {
+      method: 'POST',
+      body: IDENTITY,
+      headers: { 'Idempotency-Key': key },
+    })
+    expect(first.status).toBe(200)
+    const replay = await api(server.baseUrl, `/api/assessment/sessions/${sessionId}/steps`, {
+      method: 'POST',
+      body: IDENTITY,
+      headers: { 'Idempotency-Key': key },
+    })
+    expect(replay.status).toBe(200)
+    expect(replay.body).toEqual(first.body)
+    const progress = await api(server.baseUrl, `/api/assessment/sessions/${sessionId}/progress`)
+    expect(progress.body.result?.['session']).toMatchObject({ version: 1 })
+    expect(progress.body.result?.['allowedTransitions']).toEqual(['computed'])
+
+    const conflict = await api(server.baseUrl, `/api/assessment/sessions/${sessionId}/steps`, {
+      method: 'POST',
+      body: BODY,
+      headers: { 'Idempotency-Key': key },
+    })
+    expect(conflict.status).toBe(409)
+    expect(conflict.body.code).toBe(40904)
+
+    await completeAssessment(sessionId)
+    const payBody = {
+      eventId: `evt-${sessionId}`,
+      sessionId,
+      amountCents: 9900,
+      currency: 'CNY',
+      status: 'succeeded',
+    }
+    const paid = await api(server.baseUrl, '/pay', {
+      method: 'POST',
+      body: payBody,
+      headers: { 'Idempotency-Key': 'idem-pay-1' },
+    })
+    const paidReplay = await api(server.baseUrl, '/pay', {
+      method: 'POST',
+      body: payBody,
+      headers: { 'Idempotency-Key': 'idem-pay-1' },
+    })
+    expect(paidReplay.body).toEqual(paid.body)
+    const events = await getPool().query(
+      'SELECT COUNT(*)::int AS count FROM payment_events WHERE session_id = $1',
+      [sessionId],
+    )
+    expect(events.rows[0]?.['count']).toBe(1)
   })
 })

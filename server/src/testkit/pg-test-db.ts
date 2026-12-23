@@ -36,7 +36,7 @@ export async function prepareTestDatabase(url: string): Promise<void> {
 /** 每个用例前清空全部业务表，保证测试相互隔离。 */
 export async function resetTestDatabase(): Promise<void> {
   await getPool().query(
-    'TRUNCATE TABLE payment_events, subscriptions, assessment_results, assessment_profiles, assessment_sessions CASCADE',
+    'TRUNCATE TABLE payment_events, subscriptions, assessment_results, assessment_profiles, assessment_step_events, idempotency_records, assessment_sessions CASCADE',
   )
 }
 

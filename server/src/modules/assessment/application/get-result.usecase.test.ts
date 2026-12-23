@@ -42,8 +42,25 @@ const result: AssessmentResult = {
   dailyCalories: 2411,
   weeklyRateKg: 0.25,
   targetDate: now + 1000,
-  projection: [{ week: 1, weightKg: 79.8 }],
+  projection: [{ week: 1, weightKg: 79.8, expectedKg: 79.7, lowerKg: 79.6, upperKg: 79.8 }],
   computedAt: now,
+  algorithmVersion: 'bayes-v1',
+  inputSnapshot: { weightKg: 80 },
+  inputHash: 'abc123',
+  explain: {
+    algorithmVersion: 'bayes-v1',
+    formula: 'λ_post = λ₀ + Σλᵢ',
+    prior: { meanKgPerWeek: 0.5, sdKgPerWeek: 0.2, precision: 25 },
+    evidence: [],
+    posterior: { meanKgPerWeek: 0.5, sdKgPerWeek: 0.1, precision: 100, lowerBoundKgPerWeek: 0.34 },
+    decision: {
+      confidenceLevel: 0.9,
+      conservativeRateKgPerWeek: 0.34,
+      clampedTo: 'none',
+      maxProjectionWeeks: 52,
+      disclaimer: '预测仅供参考',
+    },
+  },
 }
 
 function createUseCase(subscription: Subscription | null): GetResultUseCase {
@@ -78,6 +95,8 @@ describe('GetResultUseCase', () => {
         'bmi',
         'bmiCategory',
         'dailyCalories',
+        'lockedFields',
+        'policyVersion',
         'requiresSubscription',
         'sessionId',
         'upsellMessage',
@@ -85,6 +104,8 @@ describe('GetResultUseCase', () => {
     )
     expect(response).not.toHaveProperty('projection')
     expect(response).not.toHaveProperty('targetDate')
+    expect(response).not.toHaveProperty('explain')
+    expect(response).not.toHaveProperty('inputHash')
   })
 
   it('有效订阅时返回完整结果', async () => {

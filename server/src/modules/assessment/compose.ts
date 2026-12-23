@@ -10,19 +10,24 @@ import type { IdGenerator, TimeProvider } from '../shared/domain/ports/index.js'
 import {
   ComputeResultUseCase,
   CreateSessionUseCase,
+  GetAccessPolicyUseCase,
+  GetFlowUseCase,
   GetProgressUseCase,
   GetResultUseCase,
+  GetTimelineUseCase,
   PayUseCase,
   SaveStepUseCase,
 } from './application/index.js'
 import { AssessmentConfigSchema } from './domain/schemas/index.js'
-import { HealthEvaluator } from './domain/services/index.js'
+import { fnv1a, HealthEvaluator, type FingerprintFn } from './domain/services/index.js'
 import { StepValidator } from './domain/validators/index.js'
 import {
+  PgIdempotencyRepository,
   PgPaymentSettlement,
   PgProfileRepository,
   PgResultRepository,
   PgSessionRepository,
+  PgStepEventRepository,
   PgSubscriptionRepository,
 } from './infrastructure/index.js'
 import {
@@ -42,21 +47,25 @@ export function createAssessmentModule(
   config: unknown,
   timeProvider: TimeProvider,
   idGenerator: IdGenerator,
+  fingerprint: FingerprintFn = fnv1a,
 ): AssessmentModule {
   const evaluatedConfig = AssessmentConfigSchema.parse(config)
   const sessionRepository = new PgSessionRepository()
   const profileRepository = new PgProfileRepository()
   const resultRepository = new PgResultRepository()
   const subscriptionRepository = new PgSubscriptionRepository()
+  const stepEventRepository = new PgStepEventRepository()
+  const idempotencyRepository = new PgIdempotencyRepository()
   const settlement = new PgPaymentSettlement()
   const validator = new StepValidator()
-  const evaluator = new HealthEvaluator(evaluatedConfig)
+  const evaluator = new HealthEvaluator(evaluatedConfig, fingerprint)
 
   const controller = new AssessmentController({
     createSession: new CreateSessionUseCase({ sessionRepository, idGenerator, timeProvider }),
     saveStep: new SaveStepUseCase({
       sessionRepository,
       profileRepository,
+      stepEventRepository,
       validator,
       timeProvider,
     }),
@@ -76,12 +85,21 @@ export function createAssessmentModule(
       timeProvider,
       config: evaluatedConfig,
     }),
+    getTimeline: new GetTimelineUseCase({
+      sessionRepository,
+      profileRepository,
+      stepEventRepository,
+      timeProvider,
+    }),
+    getAccessPolicy: new GetAccessPolicyUseCase({ sessionRepository, config: evaluatedConfig }),
+    getFlow: new GetFlowUseCase(),
     pay: new PayUseCase({
       sessionRepository,
       settlement,
       timeProvider,
       config: evaluatedConfig,
     }),
+    idempotency: { repository: idempotencyRepository, timeProvider, fingerprint },
   })
 
   return {

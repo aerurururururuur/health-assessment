@@ -12,7 +12,7 @@ import 'dotenv/config'
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { APP_CONFIG } from '../../src/index.js'
+import { APP_CONFIG, INPUT_FINGERPRINT } from '../../src/index.js'
 import {
   closePool,
   getPool,
@@ -75,7 +75,7 @@ async function seedSession(sessionId: string, paid: boolean, now: number): Promi
     activityFrequency: 'moderate' as const,
   }
   await profileRepo.save(profile)
-  const result = new HealthEvaluator(APP_CONFIG).evaluate(profile, now)
+  const result = new HealthEvaluator(APP_CONFIG, INPUT_FINGERPRINT).evaluate(profile, now)
   await resultRepo.save(result)
 
   const expiresAt = now + APP_CONFIG.subscriptionDays * 24 * 60 * 60 * 1000

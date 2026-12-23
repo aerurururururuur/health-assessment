@@ -53,6 +53,17 @@ export class GetProgressUseCase {
     if (profile.activityFrequency === null) {
       missingSteps.push('activity')
     }
-    return ProgressResponseSchema.parse({ session, profile, missingSteps })
+    const transitions: Record<string, string[]> = {
+      draft: ['in_progress'],
+      in_progress: ['computed'],
+      computed: [],
+    }
+    return ProgressResponseSchema.parse({
+      session,
+      profile,
+      missingSteps,
+      allowedTransitions: transitions[session.status] ?? [],
+      stateMachineVersion: 'session-state-v1',
+    })
   }
 }

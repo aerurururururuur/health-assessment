@@ -102,6 +102,46 @@ export function createAssessmentRouter(controller: AssessmentController): Router
     controller.getResult(req, res, next),
   )
 
+  /**
+   * @openapi
+   * /api/assessment/sessions/{sessionId}/timeline:
+   *   get:
+   *     tags: [Assessment]
+   *     summary: 步骤事件时间线与重放一致性证明
+   *     responses:
+   *       200:
+   *         description: 事件流、重放档案与 consistent 结论
+   */
+  router.get('/sessions/:sessionId/timeline', (req, res, next) =>
+    controller.getTimeline(req, res, next),
+  )
+
+  /**
+   * @openapi
+   * /api/assessment/sessions/{sessionId}/access:
+   *   get:
+   *     tags: [Assessment]
+   *     summary: 字段级脱敏策略自证（不含结果数据）
+   *     responses:
+   *       200:
+   *         description: 白名单字段与被锁字段清单
+   */
+  router.get('/sessions/:sessionId/access', (req, res, next) =>
+    controller.getAccessPolicy(req, res, next),
+  )
+
+  /**
+   * @openapi
+   * /api/assessment/flow:
+   *   get:
+   *     tags: [Assessment]
+   *     summary: 服务端下发的测评流程定义与条件规则
+   *     responses:
+   *       200:
+   *         description: 步骤、字段与条件规则
+   */
+  router.get('/flow', (req, res, next) => controller.getFlow(req, res, next))
+
   return router
 }
 

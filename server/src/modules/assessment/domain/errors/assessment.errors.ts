@@ -40,6 +40,13 @@ export class ConcurrentUpdateError extends DomainError {
   }
 }
 
+/** 幂等键已被不同请求体占用。 */
+export class IdempotencyConflictError extends DomainError {
+  constructor() {
+    super({ code: 40904, message: '幂等键已被不同请求占用' }, 409)
+  }
+}
+
 /** 模拟支付回调校验失败。 */
 export class PaymentRejectedError extends DomainError {
   constructor(message = '支付回调未通过校验') {

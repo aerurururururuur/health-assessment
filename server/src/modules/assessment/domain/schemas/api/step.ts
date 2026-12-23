@@ -7,6 +7,7 @@ import { z } from 'zod'
 import {
   AssessmentProfileSchema,
   AssessmentSessionSchema,
+  AssessmentStatusSchema,
   AssessmentStepSchema,
 } from '../assessment.js'
 
@@ -37,5 +38,7 @@ export const ProgressResponseSchema = z.object({
   session: AssessmentSessionSchema,
   profile: AssessmentProfileSchema,
   missingSteps: z.array(AssessmentStepSchema),
+  allowedTransitions: z.array(AssessmentStatusSchema),
+  stateMachineVersion: z.string(),
 })
 export type ProgressResponse = z.infer<typeof ProgressResponseSchema>
