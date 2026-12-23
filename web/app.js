@@ -1,14 +1,14 @@
-/* 健康测评 · 前端流程与结果展示（服务端为唯一数据权威） */
+/* 健康测评 · 前端流程（服务端为唯一数据权威） */
 (() => {
   'use strict'
 
   const STEPS = ['identity', 'body', 'activity']
-  const STEP_TITLES = ['先了解你一点', '记录身体数据', '最后一步：运动习惯']
+  const STEP_TITLES = ['基本信息', '身体数据', '运动频率']
   const CATEGORY_LABELS = {
-    underweight: '偏轻 · 建议关注营养摄入',
-    normal: '健康区间 · 继续保持',
-    overweight: '超重 · 建议温和调整',
-    obese: '肥胖 · 建议循序渐进',
+    underweight: '偏轻 · 关注营养',
+    normal: '健康区间',
+    overweight: '超重 · 温和调整',
+    obese: '肥胖 · 循序渐进',
   }
   const PRICE_CENTS = 9900
   const STORAGE_KEY = 'health_assessment_session_id'
@@ -18,11 +18,17 @@
     version: 0,
     stepIndex: 0,
     profile: null,
-    result: null,
     busy: false,
   }
 
   const $ = (id) => document.getElementById(id)
+
+  /** 站内链接必须保留当前 URL 的分享码等查询参数。 */
+  function sessionUrl(sessionId) {
+    const url = new URL(window.location.href)
+    url.searchParams.set('session', sessionId)
+    return `${url.pathname}${url.search}`
+  }
 
   function showView(name) {
     for (const view of document.querySelectorAll('.view')) {
@@ -32,9 +38,8 @@
   }
 
   function showError(message) {
-    const box = $('formError')
-    box.textContent = message
-    box.hidden = false
+    $('formError').textContent = message
+    $('formError').hidden = false
   }
 
   function clearError() {
@@ -87,10 +92,8 @@
     } catch {
       // 隐私模式下忽略本地存储失败
     }
-    const url = new URL(window.location.href)
-    url.searchParams.set('session', sessionId)
-    window.history.replaceState({}, '', url.toString())
-    $('sessionTag').textContent = `当前测评会话：${sessionId}`
+    window.history.replaceState({}, '', sessionUrl(sessionId))
+    $('sessionTag').textContent = `会话 ${sessionId}`
   }
 
   function getStoredSession() {
@@ -113,7 +116,7 @@
       panel.hidden = panel.getAttribute('data-panel') !== step
     }
     $('backBtn').hidden = state.stepIndex === 0
-    $('nextLabel').textContent = state.stepIndex === STEPS.length - 1 ? '生成我的评估报告' : '下一步'
+    $('nextLabel').textContent = state.stepIndex === STEPS.length - 1 ? '生成评估报告' : '下一步'
 
     const profile = state.profile || {}
     if (step === 'identity') {
@@ -124,7 +127,7 @@
       for (const field of ['age', 'heightCm', 'weightKg', 'targetWeightKg']) {
         $(`field-${field}`).value = profile[field] === null || profile[field] === undefined ? '' : String(profile[field])
       }
-    } else if (step === 'activity') {
+    } else {
       for (const radio of document.querySelectorAll('input[name="activityFrequency"]')) {
         radio.checked = profile.activityFrequency === radio.value
       }
@@ -184,7 +187,6 @@
     rememberSession(session.id)
     state.version = session.version
     state.profile = null
-    state.result = null
     state.stepIndex = 0
     renderStep()
     showView('form')
@@ -195,7 +197,6 @@
     rememberSession(sessionId)
     state.version = progress.session.version
     state.profile = progress.profile
-    state.result = null
 
     if (progress.session.status === 'computed') {
       await showResultPage()
@@ -214,7 +215,6 @@
     }
     await request(`/api/assessment/sessions/${state.sessionId}/assessment`, { method: 'POST' })
     const result = await request(`/api/assessment/sessions/${state.sessionId}/result`)
-    state.result = result
     renderResult(result)
     showView('result')
   }
@@ -225,48 +225,39 @@
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
   }
 
-  function buildChartSvg(points, locked) {
+  function buildChartSvg(points) {
     const width = 780
     const height = 230
     const pad = { top: 22, right: 54, bottom: 30, left: 46 }
-    const data = locked
-      ? Array.from({ length: 9 }, (_, i) => ({ week: i + 1, weightKg: 74 - i * 0.35 }))
-      : points
-    const weights = data.map((p) => p.weightKg)
+    const weights = points.map((p) => p.weightKg)
     const minW = Math.floor(Math.min(...weights) - 1)
     const maxW = Math.ceil(Math.max(...weights) + 1)
     const span = Math.max(1, maxW - minW)
-    const x = (i) => pad.left + (i / Math.max(1, data.length - 1)) * (width - pad.left - pad.right)
+    const x = (i) => pad.left + (i / Math.max(1, points.length - 1)) * (width - pad.left - pad.right)
     const y = (w) => pad.top + ((maxW - w) / span) * (height - pad.top - pad.bottom)
-    const coords = data.map((p, i) => `${x(i).toFixed(1)},${y(p.weightKg).toFixed(1)}`)
+    const coords = points.map((p, i) => `${x(i).toFixed(1)},${y(p.weightKg).toFixed(1)}`)
     const line = coords.join(' ')
-    const area = `${pad.left},${height - pad.bottom} ${line} ${x(data.length - 1).toFixed(1)},${height - pad.bottom}`
+    const area = `${pad.left},${height - pad.bottom} ${line} ${x(points.length - 1).toFixed(1)},${height - pad.bottom}`
 
     const gridLines = [0, 0.5, 1]
       .map((ratio) => {
         const yy = pad.top + ratio * (height - pad.top - pad.bottom)
-        const label = (maxW - ratio * span).toFixed(1)
-        return `<line x1="${pad.left}" y1="${yy}" x2="${width - pad.right}" y2="${yy}" stroke="rgba(20,42,36,.08)" stroke-dasharray="4 5"/><text x="${pad.left - 9}" y="${yy + 4}" text-anchor="end" font-size="11" fill="#81958d">${label}</text>`
+        return `<line x1="${pad.left}" y1="${yy}" x2="${width - pad.right}" y2="${yy}" stroke="rgba(20,42,36,.08)" stroke-dasharray="4 5"/><text x="${pad.left - 9}" y="${yy + 4}" text-anchor="end" font-size="11" fill="#81958d">${(maxW - ratio * span).toFixed(1)}</text>`
       })
       .join('')
 
-    const first = data[0]
-    const last = data[data.length - 1]
-    const endLabels = locked
-      ? ''
-      : `<circle cx="${x(0)}" cy="${y(first.weightKg)}" r="5" fill="#fff" stroke="#0f3d33" stroke-width="2.5"/>
-         <text x="${x(0)}" y="${y(first.weightKg) - 12}" font-size="12" font-weight="700" fill="#0f3d33">${first.weightKg} kg</text>
-         <circle cx="${x(data.length - 1)}" cy="${y(last.weightKg)}" r="6" fill="#e77857" stroke="#fff" stroke-width="2.5"/>
-         <text x="${x(data.length - 1)}" y="${y(last.weightKg) - 13}" text-anchor="end" font-size="12" font-weight="700" fill="#b34d30">${last.weightKg} kg</text>`
+    const first = points[0]
+    const last = points[points.length - 1]
+    const endLabels = `<circle cx="${x(0)}" cy="${y(first.weightKg)}" r="5" fill="#fff" stroke="#0f3d33" stroke-width="2.5"/><text x="${x(0)}" y="${y(first.weightKg) - 12}" font-size="12" font-weight="700" fill="#0f3d33">${first.weightKg} kg</text><circle cx="${x(points.length - 1)}" cy="${y(last.weightKg)}" r="6" fill="#e77857" stroke="#fff" stroke-width="2.5"/><text x="${x(points.length - 1)}" y="${y(last.weightKg) - 13}" text-anchor="end" font-size="12" font-weight="700" fill="#b34d30">${last.weightKg} kg</text>`
 
     return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="目标体重预测曲线">
       <defs><linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2d7a62" stop-opacity=".24"/><stop offset="100%" stop-color="#2d7a62" stop-opacity="0"/></linearGradient></defs>
       ${gridLines}
       <polygon points="${area}" fill="url(#chartFill)"/>
-      <polyline points="${line}" fill="none" stroke="#0f3d33" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" ${locked ? 'stroke-dasharray="6 6"' : ''}/>
+      <polyline points="${line}" fill="none" stroke="#0f3d33" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
       ${endLabels}
       <text x="${pad.left}" y="${height - 7}" font-size="11" fill="#81958d">第 1 周</text>
-      <text x="${width - pad.right}" y="${height - 7}" text-anchor="end" font-size="11" fill="#81958d">${locked ? '目标周' : `第 ${last.week} 周`}</text>
+      <text x="${width - pad.right}" y="${height - 7}" text-anchor="end" font-size="11" fill="#81958d">第 ${last.week} 周</text>
     </svg>`
   }
 
@@ -274,33 +265,30 @@
     const isFull = result.access === 'full'
     $('metricBmi').textContent = Number(result.bmi).toFixed(1)
     $('metricCategory').textContent = CATEGORY_LABELS[result.bmiCategory] || result.bmiCategory
-    $('bmiMarker').style.left = `${Math.max(2, Math.min(98, ((Number(result.bmi) - 10) / 60) * 100))}%`
     $('metricCalories').textContent = Number(result.dailyCalories).toLocaleString('zh-CN')
     $('accessBadge').textContent = isFull ? '完整报告 · 已解锁' : '基础报告'
     $('accessBadge').classList.toggle('is-full', isFull)
     $('resultSubtitle').textContent = isFull
-      ? '你的完整预测曲线已解锁，按推荐节奏稳步前进。'
-      : '以下为基础评估。解锁会员可查看完整目标预测曲线与达成日期。'
-    $('upsellMessage').textContent = result.upsellMessage || '解锁完整目标预测曲线与每周计划'
+      ? '完整预测曲线已解锁。'
+      : '以下为基础评估，完整目标预测曲线需解锁后查看。'
+    $('upsellMessage').textContent = result.upsellMessage || '解锁完整目标预测曲线'
 
     const chartStage = $('chartStage')
-    chartStage.innerHTML = buildChartSvg(result.projection || [], !isFull)
-    chartStage.classList.toggle('is-blurred', !isFull)
+    chartStage.innerHTML = isFull ? buildChartSvg(result.projection) : ''
+    chartStage.classList.toggle('is-locked', !isFull)
     $('lockedOverlay').hidden = isFull
     $('upsellBanner').hidden = isFull
     $('chartLegend').textContent = isFull ? `${result.projection.length} 周推演` : '会员可见'
 
-    const targetCard = $('metricTargetCard')
-    targetCard.classList.toggle('is-unlocked', isFull)
+    $('metricTargetCard').classList.toggle('is-unlocked', isFull)
     $('metricTargetDate').textContent = isFull ? formatDate(result.targetDate) : '••••'
     $('metricRate').textContent = isFull
       ? `建议安全速率 ${Number(result.weeklyRateKg).toFixed(2)} kg / 周`
-      : '解锁后查看安全周速率'
+      : '解锁后查看'
   }
 
   function openPayModal() {
-    if (state.sessionId === null) return
-    $('payModal').hidden = false
+    if (state.sessionId !== null) $('payModal').hidden = false
   }
 
   function closePayModal() {
@@ -314,11 +302,10 @@
     btn.disabled = true
     btn.textContent = '正在确认支付…'
     try {
-      const eventId = `evt-${window.crypto.randomUUID()}`
       await request('/pay', {
         method: 'POST',
         body: {
-          eventId,
+          eventId: `evt-${window.crypto.randomUUID()}`,
           sessionId: state.sessionId,
           amountCents: PRICE_CENTS,
           currency: 'CNY',
@@ -326,8 +313,7 @@
         },
       })
       const result = await request(`/api/assessment/sessions/${state.sessionId}/result`)
-      state.result = result
-      renderResult(result)
+        renderResult(result)
       closePayModal()
       toast('订阅已激活，完整报告已解锁')
     } catch (error) {
@@ -335,7 +321,7 @@
     } finally {
       state.busy = false
       btn.disabled = false
-      btn.textContent = '确认模拟支付 ¥99'
+      btn.textContent = '确认支付 ¥99'
     }
   }
 
@@ -347,7 +333,6 @@
         toast(error.message)
       }
     })
-
     $('resumeBtn').addEventListener('click', async () => {
       const id = getStoredSession()
       if (id === null) return
@@ -357,14 +342,13 @@
         toast(error.message)
       }
     })
-
+    $('brandLink').addEventListener('click', () => showView('landing'))
     $('backBtn').addEventListener('click', () => {
       if (state.stepIndex > 0) {
         state.stepIndex -= 1
         renderStep()
       }
     })
-
     $('assessmentForm').addEventListener('submit', async (event) => {
       event.preventDefault()
       if (state.busy || state.sessionId === null) return
@@ -394,7 +378,6 @@
         nextBtn.disabled = false
       }
     })
-
     $('unlockBtn').addEventListener('click', openPayModal)
     $('overlayUnlockBtn').addEventListener('click', openPayModal)
     $('modalCloseBtn').addEventListener('click', closePayModal)
@@ -409,18 +392,16 @@
         toast(error.message)
       }
     })
-    $('brandLink').addEventListener('click', () => {
-      showView('landing')
-    })
   }
 
   async function bootstrap() {
     bindEvents()
+    $('demoFreeLink').href = sessionUrl('demo-free-session')
+    $('demoPaidLink').href = sessionUrl('demo-paid-session')
+
     const urlSession = new URLSearchParams(window.location.search).get('session')
     const storedSession = getStoredSession()
-    if (storedSession !== null) {
-      $('resumeBtn').hidden = false
-    }
+    if (storedSession !== null) $('resumeBtn').hidden = false
     const target = urlSession || storedSession
     if (target === null) {
       showView('landing')

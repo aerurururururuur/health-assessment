@@ -3,4 +3,4 @@
  * @author WorkBuddy
  */
 
-export { DomainError, NotImplementedError } from './domain.error.js'
+export { DomainError } from './domain.error.js'

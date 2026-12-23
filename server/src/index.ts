@@ -42,12 +42,16 @@ export function createApp() {
   app.use('/api/assessment', assessment.assessmentRouter)
   app.use('/pay', assessment.payRouter)
 
+  // dev 走 src/*.routes.ts，生产走 dist/*.routes.js；glob 只接受 POSIX 分隔符
+  const presentationDir = path
+    .join(import.meta.dirname, 'modules/assessment/presentation')
+    .replaceAll(path.sep, '/')
   const openapi = swaggerJsdoc({
     definition: {
       openapi: '3.0.3',
       info: { title: '健康测评后端 API', version: '1.0.0' },
     },
-    apis: [path.join(import.meta.dirname, 'modules/assessment/presentation/*.routes.ts')],
+    apis: [`${presentationDir}/*.routes.ts`, `${presentationDir}/*.routes.js`],
   })
   app.use('/docs', swaggerUi.serve, swaggerUi.setup(openapi))
 

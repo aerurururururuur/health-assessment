@@ -20,10 +20,3 @@ export class DomainError extends Error {
     this.details = parsed.details
   }
 }
-
-/** 基础架构能力尚未装配，明确返回 501 而非伪装成服务内部错误。 */
-export class NotImplementedError extends DomainError {
-  constructor(capability: string) {
-    super({ code: 50100, message: `尚未实现: ${capability}` }, 501)
-  }
-}

@@ -4,7 +4,11 @@
  */
 
 import type { TimeProvider } from '../../shared/domain/ports/index.js'
-import { PaymentRejectedError, SessionNotFoundError } from '../domain/errors/index.js'
+import {
+  InvalidSessionStateError,
+  PaymentRejectedError,
+  SessionNotFoundError,
+} from '../domain/errors/index.js'
 import type { PaymentSettlementPort, SessionRepository } from '../domain/ports/index.js'
 import {
   PayRequestSchema,
@@ -42,6 +46,10 @@ export class PayUseCase {
     const session = await this.#deps.sessionRepository.findById(body.sessionId)
     if (session === null) {
       throw new SessionNotFoundError(body.sessionId)
+    }
+    // 未产出评估结果时不允许开通订阅，避免「付费后仍无结果可看」的断点
+    if (session.status !== 'computed') {
+      throw new InvalidSessionStateError('请先完成测评并触发评估后再支付')
     }
     const now = this.#deps.timeProvider.now()
     const event: PaymentEvent = {

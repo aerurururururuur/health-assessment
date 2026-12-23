@@ -292,6 +292,13 @@ describeWithDb('测评全流程（真实 PostgreSQL + HTTP）', () => {
     expect(badPath.status).toBe(400)
     const unknown = await api(server.baseUrl, '/api/assessment/sessions/no-such-session/progress')
     expect(unknown.status).toBe(404)
+
+    // 不能通过分步保存隐式创建自选 sessionId（身份只能由服务端生成）
+    const forged = await api(server.baseUrl, '/api/assessment/sessions/forged-session-id/steps', {
+      method: 'POST',
+      body: IDENTITY,
+    })
+    expect(forged.status).toBe(404)
   })
 
   it('订阅过期或退款时自动回落脱敏，非会员无法伪造会员身份', async () => {
@@ -364,6 +371,20 @@ describeWithDb('测评全流程（真实 PostgreSQL + HTTP）', () => {
     })
     expect(missingSession.status).toBe(404)
 
+    // 未产出评估结果的会话不允许付款，避免付费后仍无结果可看
+    const prematurePay = await api(server.baseUrl, '/pay', {
+      method: 'POST',
+      body: {
+        eventId: 'evt-premature',
+        sessionId,
+        amountCents: 9900,
+        currency: 'CNY',
+        status: 'succeeded',
+      },
+    })
+    expect(prematurePay.status).toBe(409)
+    expect(prematurePay.body.code).toBe(40901)
+
     await completeAssessment(sessionId)
     const firstPay = await api(server.baseUrl, '/pay', {
       method: 'POST',
@@ -377,6 +398,7 @@ describeWithDb('测评全流程（真实 PostgreSQL + HTTP）', () => {
     })
     expect(firstPay.status).toBe(200)
     const secondSession = await newSession()
+    await completeAssessment(secondSession)
     const hijack = await api(server.baseUrl, '/pay', {
       method: 'POST',
       body: {

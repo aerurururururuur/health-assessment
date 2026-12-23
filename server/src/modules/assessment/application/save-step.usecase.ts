@@ -5,7 +5,7 @@
 
 import type { TimeProvider } from '../../shared/domain/ports/index.js'
 import { AssessmentSessionEntity } from '../domain/entities/index.js'
-import { ConcurrentUpdateError } from '../domain/errors/index.js'
+import { ConcurrentUpdateError, SessionNotFoundError } from '../domain/errors/index.js'
 import type { ProfileRepository, SessionRepository } from '../domain/ports/index.js'
 import {
   AssessmentProfileSchema,
@@ -39,10 +39,11 @@ export class SaveStepUseCase {
     const now = this.#deps.timeProvider.now()
 
     const existing = await this.#deps.sessionRepository.findById(sessionId)
-    const entity =
-      existing === null
-        ? AssessmentSessionEntity.create(sessionId, now)
-        : new AssessmentSessionEntity(existing)
+    // 身份只能由 POST /sessions 服务端生成；不允许通过分步保存隐式创建自选 sessionId
+    if (existing === null) {
+      throw new SessionNotFoundError(sessionId)
+    }
+    const entity = new AssessmentSessionEntity(existing)
     if (body.expectedVersion !== undefined && !entity.versionMatches(body.expectedVersion)) {
       throw new ConcurrentUpdateError()
     }
@@ -57,10 +58,7 @@ export class SaveStepUseCase {
     })
 
     entity.applyStep(body.step, now)
-    const session = await this.#deps.sessionRepository.save(
-      entity.toSnapshot(),
-      existing === null ? null : existing.version,
-    )
+    const session = await this.#deps.sessionRepository.save(entity.toSnapshot(), existing.version)
     const profile = await this.#deps.profileRepository.save(mergedProfile)
     return SaveStepResponseSchema.parse({ session, profile })
   }
