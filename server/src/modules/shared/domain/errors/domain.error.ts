@@ -1,6 +1,5 @@
 /**
  * @file 领域错误基类
- * @author WorkBuddy
  */
 
 import { ErrorPayloadSchema, type ErrorPayload } from '../schemas/response.js'

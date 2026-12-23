@@ -1,13 +1,10 @@
 /**
  * @file 健康评估算法（纯领域服务）
- * @author WorkBuddy
  *
  * 零 I/O、零框架依赖：给定完整档案、配置与当前时间，确定性产出评估结果。
- *
- * 与常见「拍一个固定周速率」的做法不同，本实现把每周变化速率 r 视为随机变量：
- * 先验 + 多条协变量似然观测 → 正态共轭后验 → 取后验单侧下分位数作为保守预测速率，
- * 并把后验均值与置信带一并写入逐周曲线。结果携带算法版本、输入快照、输入指纹与
- * 完整解释链，可复算、可审计；速率仍被限幅在配置的安全区间并封顶 52 周。
+ * 每周变化速率 r 视为随机变量：先验 + 每条采集维度的似然观测 → 正态共轭后验
+ * → 取后验单侧下分位数作为保守预测速率，并把后验均值与置信带写入逐周曲线。
+ * 结果携带算法版本、输入快照、输入指纹、完整解释链与数据完整度，可复算、可审计。
  */
 
 import { z } from 'zod'
@@ -18,6 +15,7 @@ import {
   AssessmentResultSchema,
   BayesExplainSchema,
   BayesPriorSchema,
+  FeasibilitySchema,
   GenderSchema,
   GoalSchema,
   InputSnapshotSchema,
@@ -25,14 +23,17 @@ import {
   type AssessmentProfile,
   type AssessmentResult,
   type BayesPosterior,
+  type Feasibility,
   type InputSnapshot,
   type ProjectionPoint,
 } from '../schemas/index.js'
 import { BAYES_FORMULA, collectEvidence, updatePosterior } from './bayesian-rate.js'
+import { computeCompleteness } from './data-completeness.js'
+import { FLOW_DEFINITION } from './flow-definition.js'
 import { fnv1a, type FingerprintFn } from './fingerprint.js'
 
 const DAY_MS = 24 * 60 * 60 * 1000
-const ALGORITHM_VERSION = 'bayes-v1'
+const ALGORITHM_VERSION = 'bayes-v2'
 const DISCLAIMER =
   '先验与证据映射为人群经验启发式，非临床结论；曲线为统计预测，个体差异较大，请咨询医师。'
 
@@ -52,6 +53,13 @@ const ACTIVITY_FACTOR: Record<z.infer<typeof ActivityFrequencySchema>, number> =
   moderate: 1.55,
   active: 1.725,
   very_active: 1.9,
+}
+
+const WORK_SCHEDULE_FACTOR: Record<string, number> = {
+  seated: -0.05,
+  mixed: 0,
+  on_feet: 0.06,
+  shift: -0.02,
 }
 
 function round(value: number, digits: number): number {
@@ -93,6 +101,7 @@ export class HealthEvaluator {
     )
     const inputSnapshot = this.#snapshot(complete)
     const inputHash = this.#fingerprint(JSON.stringify(inputSnapshot))
+    const uncertaintyReduction = 1 - posterior.sdKgPerWeek / this.#prior.priorSdKgPerWeek
     const explain = BayesExplainSchema.parse({
       algorithmVersion: ALGORITHM_VERSION,
       formula: BAYES_FORMULA,
@@ -103,6 +112,8 @@ export class HealthEvaluator {
       },
       evidence,
       posterior,
+      dataCompleteness: computeCompleteness(complete, evidence.length, uncertaintyReduction),
+      feasibility: this.#feasibility(complete, now, weeks),
       decision: {
         confidenceLevel: 0.9,
         conservativeRateKgPerWeek: weeklyRateKg,
@@ -146,18 +157,26 @@ export class HealthEvaluator {
     return 'obese'
   }
 
+  /** Mifflin-St Jeor 基础代谢 × 活动系数；补充维度只做温和微调，不改变核心公式。 */
   #computeCalories(profile: z.infer<typeof CompleteProfileSchema>): number {
     const basal =
       10 * profile.weightKg +
       6.25 * profile.heightCm -
       5 * profile.age +
       (profile.gender === 'male' ? 5 : -161)
+    const schedule =
+      profile.workSchedule === null ? 0 : (WORK_SCHEDULE_FACTOR[profile.workSchedule] ?? 0)
+    const steps =
+      profile.dailySteps === null
+        ? 0
+        : Math.max(-0.08, Math.min(0.08, (profile.dailySteps - 6000) / 60000))
+    const factor = Math.max(
+      1.2,
+      Math.min(2, ACTIVITY_FACTOR[profile.activityFrequency] + schedule + steps),
+    )
     const delta = profile.targetWeightKg - profile.weightKg
     const adjustment = delta < 0 ? -300 : delta > 0 ? 300 : 0
-    return Math.max(
-      1200,
-      Math.round(basal * ACTIVITY_FACTOR[profile.activityFrequency] + adjustment),
-    )
+    return Math.max(1200, Math.round(basal * factor + adjustment))
   }
 
   /** 后验下分位数 → 保守速率；维持目标时速率与曲线均为 0。 */
@@ -231,16 +250,43 @@ export class HealthEvaluator {
     return points
   }
 
-  /** 只固化参与计算的字段，键顺序固定以保证指纹稳定；不含会话与时间戳。 */
+  /** 按流程定义的字段顺序固化全部输入，键顺序稳定以保证指纹可复现。 */
   #snapshot(profile: z.infer<typeof CompleteProfileSchema>): InputSnapshot {
-    return InputSnapshotSchema.parse({
-      gender: profile.gender,
-      goal: profile.goal,
-      age: profile.age,
-      heightCm: profile.heightCm,
-      weightKg: profile.weightKg,
-      targetWeightKg: profile.targetWeightKg,
-      activityFrequency: profile.activityFrequency,
+    const record: Record<string, unknown> = { ...profile }
+    const snapshot: Record<string, unknown> = {}
+    for (const step of FLOW_DEFINITION.steps) {
+      for (const field of step.fields) {
+        snapshot[field.id] = record[field.id] ?? null
+      }
+    }
+    return InputSnapshotSchema.parse(snapshot)
+  }
+
+  /** 事件日期只做可行性判定，绝不为了「赶上日期」调高速率。 */
+  #feasibility(
+    profile: z.infer<typeof CompleteProfileSchema>,
+    now: number,
+    weeks: number,
+  ): Feasibility {
+    if (profile.eventDate === null) {
+      return FeasibilitySchema.parse({
+        eventDate: null,
+        weeksToEvent: null,
+        weeksNeeded: null,
+        feasible: null,
+        note: '未提供目标事件日期，不做可行性判定。',
+      })
+    }
+    const weeksToEvent = Math.max(0, Math.floor((profile.eventDate - now) / (7 * DAY_MS)))
+    const feasible = weeksToEvent >= weeks
+    return FeasibilitySchema.parse({
+      eventDate: profile.eventDate,
+      weeksToEvent,
+      weeksNeeded: weeks,
+      feasible,
+      note: feasible
+        ? `按保守速率预计第 ${weeks} 周达成，事件距今约 ${weeksToEvent} 周，时间充足。`
+        : `按保守速率需 ${weeks} 周，事件距今仅 ${weeksToEvent} 周；标记为不可行但不篡改速率估计。`,
     })
   }
 }

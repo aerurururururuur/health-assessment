@@ -1,6 +1,5 @@
 /**
  * @file 应用组合根与 HTTP 入口
- * @author WorkBuddy
  */
 
 import 'dotenv/config'

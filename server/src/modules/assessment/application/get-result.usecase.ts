@@ -1,6 +1,5 @@
 /**
  * @file 结果页鉴权与差异化返回用例
- * @author WorkBuddy
  *
  * 脱敏投影只在此处发生：非会员对象由白名单 Schema 重新构造，受保护字段
  * （targetDate / weeklyRateKg / projection）根本不会进入响应对象。
@@ -72,6 +71,7 @@ export class GetResultUseCase {
       upsellMessage: this.#deps.config.upsellMessage,
       policyVersion: ACCESS_POLICY_VERSION,
       lockedFields: [...LOCKED_FIELDS],
+      dataCompleteness: result.explain.dataCompleteness,
     })
   }
 }

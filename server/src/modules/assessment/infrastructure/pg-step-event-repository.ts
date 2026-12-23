@@ -1,6 +1,5 @@
 /**
  * @file 步骤事件仓储 PostgreSQL 实现
- * @author WorkBuddy
  *
  * append-only：INSERT ... ON CONFLICT DO NOTHING 让重复投递天然幂等。
  */

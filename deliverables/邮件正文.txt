@@ -1,0 +1,31 @@
+收件人：jin@arkon-tech.com, bin@arkon-tech.com, joey@arkon-tech.com, rip@arkon-tech.com
+主题：【姓名】_全栈挑战_20261223 交付
+
+各位好，
+
+附上全栈开发 2 天挑战的交付物，文档命名为【姓名】_全栈挑战_20261223。
+
+一、线上演示（可直接从头走完 funnel + 模拟支付）
+https://health-assessment-75947.app.workbuddy.host/?sharecode=65BCZUQO2O
+注意：?sharecode=65BCZUQO2O 必须保留，否则返回 403。
+
+二、代码仓库
+https://github.com/aerurururururuur/health-assessment.git
+README 内含启动方式、API 文档、数据库 Schema 图、测试覆盖说明与 AI 使用复盘；线上 /docs 提供 Swagger UI。
+设计上做了几处针对参考竞品数据流的判断：把流程扩成 6 步 21 字段并把字段定义作为前端渲染/校验/推断的唯一真实源，用贝叶斯共轭更新（最多 17 条证据）把"示意曲线"变成带后验置信带、可复算且能量化数据完整度的预测；append-only 步骤事件支持进度重放与审计；结果带算法版本、输入快照与指纹；写接口支持 Idempotency-Key；脱敏策略由服务端字段级白名单自证。详见主文档第二节与 README「二、设计判断」。
+
+三、快速核对付费前后差异
+已支付测试 sessionId：demo-paid-session（完整结果）
+未付费对照：demo-free-session（脱敏结果）
+curl -s "https://health-assessment-75947.app.workbuddy.host/api/assessment/sessions/demo-free-session/result?sharecode=65BCZUQO2O"
+curl -s "https://health-assessment-75947.app.workbuddy.host/api/assessment/sessions/demo-paid-session/result?sharecode=65BCZUQO2O"
+
+模拟支付回调 /pay 的可重放调用（含 eventId 幂等键，金额 9900 分 = ¥99）与完整逐步 cURL，见附件文档第一节或仓库 README「二、API → 可重放 cURL 全流程」。建议用新建会话走完整链路，避免改动两个预置演示会话的状态。
+
+四、测试与 CI
+55 个用例全绿（cd server && npm test / npm run check），含真实 PostgreSQL HTTP 集成测试、贝叶斯算法闭式解断言、"六步比三步后验更窄"对比、事件重放与边界/异常路径；GitHub Actions 最新一次运行 success，徽章见 README 顶部。
+
+感谢审阅，期待反馈。
+
+【姓名】
+2026-12-23

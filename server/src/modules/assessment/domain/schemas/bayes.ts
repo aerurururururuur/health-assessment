@@ -1,6 +1,5 @@
 /**
  * @file 贝叶斯评估参数、证据与解释链的数据形状（唯一真理源）
- * @author WorkBuddy
  *
  * 评估算法把「每周体重变化速率」视为未知随机变量，用正态共轭更新得到后验分布，
  * 再以后验下分位数作为保守预测速率。所有中间量都可序列化，便于结果复算与解释。
@@ -35,6 +34,33 @@ export const BayesPosteriorSchema = z.object({
 })
 export type BayesPosterior = z.infer<typeof BayesPosteriorSchema>
 
+/**
+ * 数据完整度：把「采集越全面、估计越可信」变成响应里可观察的量。
+ * uncertaintyReduction = 1 - σ_post / σ_prior，证据越多越接近 1。
+ */
+export const DataCompletenessSchema = z.object({
+  answeredSteps: z.number().int().nonnegative(),
+  totalSteps: z.number().int().positive(),
+  collectedFields: z.number().int().nonnegative(),
+  totalFields: z.number().int().positive(),
+  evidenceCount: z.number().int().nonnegative(),
+  maxEvidenceCount: z.number().int().positive(),
+  uncertaintyReduction: z.number().finite(),
+  missingEnhancedSteps: z.array(z.string()),
+  note: z.string(),
+})
+export type DataCompleteness = z.infer<typeof DataCompletenessSchema>
+
+/** 目标事件可行性：只做判定，不改生理速率。 */
+export const FeasibilitySchema = z.object({
+  eventDate: z.number().int().nullable(),
+  weeksToEvent: z.number().int().nullable(),
+  weeksNeeded: z.number().int().nullable(),
+  feasible: z.boolean().nullable(),
+  note: z.string(),
+})
+export type Feasibility = z.infer<typeof FeasibilitySchema>
+
 /** 服务端决策解释链：让结果可复算、可审计，而不是一个黑箱数字。 */
 export const BayesExplainSchema = z.object({
   algorithmVersion: z.string(),
@@ -46,6 +72,8 @@ export const BayesExplainSchema = z.object({
   }),
   evidence: z.array(BayesEvidenceSchema),
   posterior: BayesPosteriorSchema,
+  dataCompleteness: DataCompletenessSchema,
+  feasibility: FeasibilitySchema,
   decision: z.object({
     confidenceLevel: z.number().finite(),
     conservativeRateKgPerWeek: z.number().finite().nonnegative(),

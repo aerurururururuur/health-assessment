@@ -1,6 +1,5 @@
 /**
  * @file 结果页差异化返回形状
- * @author WorkBuddy
  *
  * 非会员响应采用独立白名单 Schema，受保护字段根本不进入序列化对象，
  * 而不是置为 null 或交由前端隐藏。
@@ -8,10 +7,17 @@
 
 import { z } from 'zod'
 import { AssessmentResultSchema } from '../assessment.js'
+import { DataCompletenessSchema } from '../bayes.js'
 
 /** 脱敏策略版本与受保护字段清单（单一真实源，供接口与策略自证共用）。 */
 export const ACCESS_POLICY_VERSION = 'field-whitelist-v2'
-export const TEASER_FIELDS = ['sessionId', 'bmi', 'bmiCategory', 'dailyCalories'] as const
+export const TEASER_FIELDS = [
+  'sessionId',
+  'bmi',
+  'bmiCategory',
+  'dailyCalories',
+  'dataCompleteness',
+] as const
 export const LOCKED_FIELDS = [
   'projection',
   'targetDate',
@@ -35,6 +41,7 @@ export const TeaserResultSchema = AssessmentResultSchema.pick({
   upsellMessage: z.string(),
   policyVersion: z.literal(ACCESS_POLICY_VERSION),
   lockedFields: z.array(z.string()),
+  dataCompleteness: DataCompletenessSchema,
 })
 export type TeaserResult = z.infer<typeof TeaserResultSchema>
 

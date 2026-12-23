@@ -1,6 +1,5 @@
 /**
  * @file 评估结果仓储端口
- * @author WorkBuddy
  */
 
 import type { AssessmentResult } from '../schemas/index.js'

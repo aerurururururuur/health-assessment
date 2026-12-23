@@ -1,6 +1,5 @@
 /**
  * @file 订阅与支付事件仓储端口
- * @author WorkBuddy
  */
 
 import type { Subscription } from '../schemas/index.js'

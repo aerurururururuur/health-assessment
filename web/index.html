@@ -5,21 +5,21 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0f3d33" />
     <title>健康测评</title>
-    <meta name="description" content="分步健康测评：BMI、每日建议摄入量与目标体重预测曲线。" />
+    <meta name="description" content="六步健康测评：BMI、每日建议摄入量与贝叶斯目标体重预测曲线。" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
     <header class="site-header">
       <button class="brand" id="brandLink" type="button">健康测评</button>
-      <span class="header-meta">3 步 · 约 2 分钟</span>
+      <span class="header-meta">6 步 · 约 3 分钟</span>
     </header>
 
     <main class="shell">
       <!-- 欢迎页 -->
       <section class="view is-active" id="view-landing">
         <div class="hero">
-          <h1>2 分钟，看见你的身体坐标</h1>
-          <p class="lead">回答 3 组问题，服务端计算 BMI、每日建议摄入量与目标体重预测曲线。</p>
+          <h1>3 分钟，看见你的身体坐标</h1>
+          <p class="lead">回答 6 组问题，覆盖身体数据、活动作息、睡眠、饮食与目标场景；采集越完整，服务端贝叶斯推断的置信带越窄。</p>
           <div class="cta-row">
             <button class="btn btn-primary btn-lg" id="startBtn" type="button">开始测评</button>
             <button class="btn btn-ghost btn-lg" id="resumeBtn" type="button" hidden>继续上次进度</button>
@@ -33,66 +33,19 @@
         </div>
       </section>
 
-      <!-- 测评表单 -->
+      <!-- 测评表单：面板由 /api/assessment/flow 的字段定义动态生成 -->
       <section class="view" id="view-form">
         <div class="progress-wrap">
           <div class="progress-head">
-            <span id="stepCounter">第 1 / 3 步</span>
+            <span id="stepCounter">第 1 / 6 步</span>
             <span id="stepTitle">基本信息</span>
           </div>
           <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
-          <div class="progress-labels">
-            <span data-step-label="identity">基本信息</span>
-            <span data-step-label="body">身体数据</span>
-            <span data-step-label="activity">运动频率</span>
-          </div>
+          <div class="progress-labels" id="progressLabels"></div>
         </div>
 
         <form class="form-card" id="assessmentForm" novalidate>
-          <div class="step-panel" data-panel="identity">
-            <h2>性别与目标</h2>
-            <p class="step-desc">用于校准基础代谢计算与建议方向。</p>
-            <div class="field-group">
-              <label class="field-label">性别</label>
-              <div class="choice-grid two">
-                <label class="choice"><input type="radio" name="gender" value="female" /><span class="choice-body"><strong>女性</strong></span></label>
-                <label class="choice"><input type="radio" name="gender" value="male" /><span class="choice-body"><strong>男性</strong></span></label>
-              </div>
-            </div>
-            <div class="field-group">
-              <label class="field-label">主要目标</label>
-              <div class="choice-grid three">
-                <label class="choice"><input type="radio" name="goal" value="lose_weight" /><span class="choice-body"><strong>减脂</strong><small>降低体重</small></span></label>
-                <label class="choice"><input type="radio" name="goal" value="gain_weight" /><span class="choice-body"><strong>增重</strong><small>增加体重</small></span></label>
-                <label class="choice"><input type="radio" name="goal" value="maintain" /><span class="choice-body"><strong>维持</strong><small>保持现状</small></span></label>
-              </div>
-            </div>
-          </div>
-
-          <div class="step-panel" data-panel="body" hidden>
-            <h2>身体数据</h2>
-            <p class="step-desc">请按实际情况填写，数值越准确，推演越贴近你。</p>
-            <div class="number-grid">
-              <label class="num-field"><span>年龄 <em>14–100 岁</em></span><div class="input-unit"><input id="field-age" name="age" type="number" inputmode="numeric" min="14" max="100" step="1" placeholder="28" /><em>岁</em></div></label>
-              <label class="num-field"><span>身高 <em>100–250 cm</em></span><div class="input-unit"><input id="field-heightCm" name="heightCm" type="number" inputmode="decimal" min="100" max="250" step="0.1" placeholder="170" /><em>cm</em></div></label>
-              <label class="num-field"><span>当前体重 <em>25–300 kg</em></span><div class="input-unit"><input id="field-weightKg" name="weightKg" type="number" inputmode="decimal" min="25" max="300" step="0.1" placeholder="65" /><em>kg</em></div></label>
-              <label class="num-field"><span>目标体重 <em>25–300 kg</em></span><div class="input-unit"><input id="field-targetWeightKg" name="targetWeightKg" type="number" inputmode="decimal" min="25" max="300" step="0.1" placeholder="60" /><em>kg</em></div></label>
-            </div>
-            <div class="hint-box">目标体重需与所选目标一致，且与当前体重差距不超过 50%。</div>
-          </div>
-
-          <div class="step-panel" data-panel="activity" hidden>
-            <h2>每周运动频率</h2>
-            <p class="step-desc">活动系数直接影响每日建议摄入量。</p>
-            <div class="choice-stack">
-              <label class="choice row-choice"><input type="radio" name="activityFrequency" value="sedentary" /><span class="choice-body"><strong>久坐为主</strong><small>几乎不运动</small></span></label>
-              <label class="choice row-choice"><input type="radio" name="activityFrequency" value="light" /><span class="choice-body"><strong>轻度活动</strong><small>每周 1–3 次</small></span></label>
-              <label class="choice row-choice"><input type="radio" name="activityFrequency" value="moderate" /><span class="choice-body"><strong>中度规律</strong><small>每周 3–5 次</small></span></label>
-              <label class="choice row-choice"><input type="radio" name="activityFrequency" value="active" /><span class="choice-body"><strong>高频训练</strong><small>每周 6–7 次</small></span></label>
-              <label class="choice row-choice"><input type="radio" name="activityFrequency" value="very_active" /><span class="choice-body"><strong>高强度 / 体力工作</strong><small>每日高强度训练或体力劳动</small></span></label>
-            </div>
-          </div>
-
+          <div id="stepPanel"></div>
           <div class="form-error" id="formError" role="alert" hidden></div>
           <div class="form-actions">
             <button class="btn btn-ghost" id="backBtn" type="button" hidden>上一步</button>
@@ -109,6 +62,7 @@
           <div>
             <h1>你的评估报告</h1>
             <p class="lead-sm" id="resultSubtitle"></p>
+            <p class="completeness-note" id="completenessNote"></p>
           </div>
           <span class="result-badge" id="accessBadge"></span>
         </div>

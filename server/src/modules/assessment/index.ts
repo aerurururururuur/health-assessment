@@ -1,6 +1,5 @@
 /**
  * @file 测评模块 barrel
- * @author WorkBuddy
  */
 
 export * from './application/index.js'

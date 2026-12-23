@@ -1,6 +1,5 @@
 /**
  * @file 进度恢复用例
- * @author WorkBuddy
  */
 
 import type { TimeProvider } from '../../shared/domain/ports/index.js'
@@ -11,7 +10,7 @@ import {
   type AssessmentStep,
   type ProgressResponse,
 } from '../domain/schemas/index.js'
-import { createEmptyProfile } from '../domain/services/index.js'
+import { createEmptyProfile, FLOW_DEFINITION } from '../domain/services/index.js'
 
 /** 进度恢复用例所需的端口集合。 */
 export interface GetProgressDeps {
@@ -20,7 +19,7 @@ export interface GetProgressDeps {
   timeProvider: TimeProvider
 }
 
-/** 读取会话与已填档案，并推导尚未完成的步骤。 */
+/** 读取会话与已填档案，并按流程定义推导尚未完成的步骤。 */
 export class GetProgressUseCase {
   readonly #deps: GetProgressDeps
 
@@ -38,20 +37,18 @@ export class GetProgressUseCase {
     const profile =
       (await this.#deps.profileRepository.findBySessionId(sessionId)) ??
       createEmptyProfile(sessionId, now)
+    const record: Record<string, unknown> = { ...profile }
+    const filled = (id: string): boolean => record[id] !== null && record[id] !== undefined
     const missingSteps: AssessmentStep[] = []
-    if (profile.gender === null || profile.goal === null) {
-      missingSteps.push('identity')
-    }
-    if (
-      profile.age === null ||
-      profile.heightCm === null ||
-      profile.weightKg === null ||
-      profile.targetWeightKg === null
-    ) {
-      missingSteps.push('body')
-    }
-    if (profile.activityFrequency === null) {
-      missingSteps.push('activity')
+    const missingEnhancedSteps: AssessmentStep[] = []
+    for (const step of FLOW_DEFINITION.steps) {
+      if (step.tier === 'core') {
+        if (step.fields.some((field) => field.required && !filled(field.id))) {
+          missingSteps.push(step.id)
+        }
+      } else if (!step.fields.some((field) => filled(field.id))) {
+        missingEnhancedSteps.push(step.id)
+      }
     }
     const transitions: Record<string, string[]> = {
       draft: ['in_progress'],
@@ -62,8 +59,10 @@ export class GetProgressUseCase {
       session,
       profile,
       missingSteps,
+      missingEnhancedSteps,
       allowedTransitions: transitions[session.status] ?? [],
       stateMachineVersion: 'session-state-v1',
+      flowVersion: FLOW_DEFINITION.version,
     })
   }
 }

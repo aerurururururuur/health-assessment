@@ -1,6 +1,5 @@
 /**
  * @file 测评领域端口 barrel
- * @author WorkBuddy
  */
 
 export type { PaymentSettlementPort, SettlementOutcome } from './payment-settlement.port.js'

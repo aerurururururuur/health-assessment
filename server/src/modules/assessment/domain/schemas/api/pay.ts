@@ -1,6 +1,5 @@
 /**
  * @file 模拟支付回调 API 形状
- * @author WorkBuddy
  */
 
 import { z } from 'zod'

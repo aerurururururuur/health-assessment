@@ -1,6 +1,5 @@
 /**
  * @file 集成测试数据库辅助
- * @author WorkBuddy
  *
  * 仅允许在名称含 test/ci 的数据库上执行 TRUNCATE，防止误清空演示或生产库。
  */

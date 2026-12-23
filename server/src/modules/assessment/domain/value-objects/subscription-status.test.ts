@@ -1,6 +1,5 @@
 /**
  * @file 订阅状态值对象单元测试
- * @author WorkBuddy
  */
 
 import { describe, expect, it } from 'vitest'

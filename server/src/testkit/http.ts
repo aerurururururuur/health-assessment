@@ -1,6 +1,5 @@
 /**
  * @file 轻量 HTTP 测试辅助
- * @author WorkBuddy
  */
 
 import type { Server } from 'node:http'

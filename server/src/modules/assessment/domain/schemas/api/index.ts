@@ -1,6 +1,5 @@
 /**
  * @file API Schema barrel
- * @author WorkBuddy
  */
 
 export * from './pay.js'

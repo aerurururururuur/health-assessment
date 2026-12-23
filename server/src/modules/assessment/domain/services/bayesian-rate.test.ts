@@ -1,6 +1,5 @@
 /**
  * @file 贝叶斯共轭更新与证据映射单元测试
- * @author WorkBuddy
  */
 
 import { describe, expect, it } from 'vitest'
@@ -78,6 +77,51 @@ describe('贝叶斯速率推断', () => {
     const normal = collectEvidence(profile(), 'normal')[1]!
     const obese = collectEvidence(profile(), 'obese')[1]!
     expect(obese.observationKgPerWeek).toBeGreaterThan(normal.observationKgPerWeek)
+  })
+
+  it('21 个采集字段最多产出 17 条观测，缺失维度不伪造证据', () => {
+    const full = collectEvidence(
+      profile({
+        experience: 'beginner',
+        bodyType: 'average',
+        workSchedule: 'mixed',
+        dailySteps: 8000,
+        sleepHours: 7.5,
+        energyLevel: 'high',
+        stressLevel: 'low',
+        waterLiters: 2,
+        mealsPerDay: 3,
+        dietPattern: 'balanced',
+        lateNightSnack: false,
+        upcomingEvent: 'vacation',
+        eventDate: 1_800_000_000_000,
+        targetAreas: ['belly'],
+      }),
+      'overweight',
+    )
+    expect(full.length).toBe(17)
+    expect(full.map((item) => item.source)).toEqual([
+      'activityFrequency',
+      'bmiCategory',
+      'age',
+      'goalMagnitude',
+      'gender',
+      'experience',
+      'bodyType',
+      'workSchedule',
+      'dailySteps',
+      'sleepHours',
+      'energyLevel',
+      'stressLevel',
+      'waterLiters',
+      'mealsPerDay',
+      'dietPattern',
+      'lateNightSnack',
+      'upcomingEvent',
+    ])
+    expect(updatePosterior(prior, full).sdKgPerWeek).toBeLessThan(
+      updatePosterior(prior, collectEvidence(profile(), 'overweight')).sdKgPerWeek,
+    )
   })
 
   it('后验下分位数高于先验下分位数时说明证据整体上调了预测', () => {

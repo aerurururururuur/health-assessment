@@ -1,6 +1,5 @@
 /**
  * @file 步骤事件仓储端口
- * @author WorkBuddy
  */
 
 import type { StepEvent } from '../schemas/index.js'

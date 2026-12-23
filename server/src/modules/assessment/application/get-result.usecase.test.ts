@@ -1,6 +1,5 @@
 /**
  * @file 结果页差异化返回用例单元测试
- * @author WorkBuddy
  */
 
 import { describe, expect, it } from 'vitest'
@@ -53,6 +52,24 @@ const result: AssessmentResult = {
     prior: { meanKgPerWeek: 0.5, sdKgPerWeek: 0.2, precision: 25 },
     evidence: [],
     posterior: { meanKgPerWeek: 0.5, sdKgPerWeek: 0.1, precision: 100, lowerBoundKgPerWeek: 0.34 },
+    dataCompleteness: {
+      answeredSteps: 3,
+      totalSteps: 6,
+      collectedFields: 7,
+      totalFields: 21,
+      evidenceCount: 5,
+      maxEvidenceCount: 17,
+      uncertaintyReduction: 0.5,
+      missingEnhancedSteps: ['lifestyle', 'nutrition', 'goalEvent'],
+      note: '仅填写核心步骤',
+    },
+    feasibility: {
+      eventDate: null,
+      weeksToEvent: null,
+      weeksNeeded: null,
+      feasible: null,
+      note: '未提供目标事件日期',
+    },
     decision: {
       confidenceLevel: 0.9,
       conservativeRateKgPerWeek: 0.34,
@@ -95,6 +112,7 @@ describe('GetResultUseCase', () => {
         'bmi',
         'bmiCategory',
         'dailyCalories',
+        'dataCompleteness',
         'lockedFields',
         'policyVersion',
         'requiresSubscription',

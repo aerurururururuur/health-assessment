@@ -1,6 +1,5 @@
 /**
  * @file 幂等记录仓储端口
- * @author WorkBuddy
  */
 
 import type { IdempotencyRecord } from '../schemas/index.js'

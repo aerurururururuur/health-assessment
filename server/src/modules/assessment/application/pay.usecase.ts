@@ -1,6 +1,5 @@
 /**
  * @file 模拟支付回调用例
- * @author WorkBuddy
  */
 
 import type { TimeProvider } from '../../shared/domain/ports/index.js'

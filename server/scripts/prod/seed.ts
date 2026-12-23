@@ -1,11 +1,11 @@
 /**
  * @file 演示数据播种脚本
- * @author WorkBuddy
  *
  * 预置两个可直接访问的会话，便于对比付费前后差异化返回：
  * - demo-free-session：已完成评估、订阅 inactive（脱敏）
  * - demo-paid-session：已完成评估、订阅 active（完整）
- * 脚本幂等，重复执行会刷新已支付演示会话的到期时间。
+ * 档案覆盖 6 步 21 字段，并同步写入 append-only 事件流，
+ * 因此演示会话的 /timeline 也能给出 consistent: true 的重放结论。
  */
 
 import 'dotenv/config'
@@ -19,13 +19,42 @@ import {
   PgProfileRepository,
   PgResultRepository,
   PgSessionRepository,
+  PgStepEventRepository,
   PgSubscriptionRepository,
 } from '../../src/modules/assessment/infrastructure/index.js'
 import { HealthEvaluator } from '../../src/modules/assessment/domain/services/index.js'
 import { createEmptyProfile } from '../../src/modules/assessment/domain/services/profile-factory.js'
 import { AssessmentSessionEntity } from '../../src/modules/assessment/domain/entities/index.js'
+import {
+  StepEventSchema,
+  type AssessmentStep,
+} from '../../src/modules/assessment/domain/schemas/index.js'
 
 const migrationsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'migrations')
+
+/** 与档案完全一致的 6 步增量数据，用于事件流重放。 */
+const DEMO_STEPS: { step: AssessmentStep; payload: Record<string, unknown> }[] = [
+  { step: 'identity', payload: { gender: 'male', goal: 'lose_weight', experience: 'beginner' } },
+  {
+    step: 'body',
+    payload: { age: 29, heightCm: 175, weightKg: 78, targetWeightKg: 70, bodyType: 'average' },
+  },
+  {
+    step: 'activity',
+    payload: { activityFrequency: 'moderate', workSchedule: 'mixed', dailySteps: 8000 },
+  },
+  { step: 'lifestyle', payload: { sleepHours: 7.5, energyLevel: 'medium', stressLevel: 'low' } },
+  {
+    step: 'nutrition',
+    payload: {
+      waterLiters: 2,
+      mealsPerDay: 3,
+      dietPattern: 'balanced',
+      lateNightSnack: false,
+    },
+  },
+  { step: 'goalEvent', payload: { upcomingEvent: 'vacation', targetAreas: ['belly', 'legs'] } },
+]
 
 /** 按顺序应用尚未执行的迁移。 */
 async function applyMigrations(): Promise<void> {
@@ -48,32 +77,36 @@ async function applyMigrations(): Promise<void> {
   }
 }
 
-/** 为一个演示会话写入完整档案、结果与订阅状态。 */
+/** 为一个演示会话写入完整档案、事件流、结果与订阅状态。 */
 async function seedSession(sessionId: string, paid: boolean, now: number): Promise<void> {
   const pool = getPool()
   const sessionRepo = new PgSessionRepository()
   const profileRepo = new PgProfileRepository()
   const resultRepo = new PgResultRepository()
   const subscriptionRepo = new PgSubscriptionRepository()
+  const eventRepo = new PgStepEventRepository()
 
   const entity = AssessmentSessionEntity.create(sessionId, now)
-  entity.applyStep('identity', now)
-  entity.applyStep('body', now)
-  entity.applyStep('activity', now)
+  const profile = { ...createEmptyProfile(sessionId, now) }
+  for (const [index, item] of DEMO_STEPS.entries()) {
+    entity.applyStep(item.step, now)
+    Object.assign(profile, item.payload)
+    await eventRepo.append(
+      StepEventSchema.parse({
+        eventId: `${sessionId}:${index + 1}`,
+        sessionId,
+        step: item.step,
+        payload: item.payload,
+        version: index + 1,
+        receivedAt: now,
+      }),
+    )
+  }
   entity.markComputed(now)
   const existing = await sessionRepo.findById(sessionId)
   await sessionRepo.save(entity.toSnapshot(), existing === null ? null : existing.version)
 
-  const profile = {
-    ...createEmptyProfile(sessionId, now),
-    gender: 'male' as const,
-    goal: 'lose_weight' as const,
-    age: 29,
-    heightCm: 175,
-    weightKg: 78,
-    targetWeightKg: 70,
-    activityFrequency: 'moderate' as const,
-  }
+  profile.updatedAt = now
   await profileRepo.save(profile)
   const result = new HealthEvaluator(APP_CONFIG, INPUT_FINGERPRINT).evaluate(profile, now)
   await resultRepo.save(result)
@@ -106,7 +139,9 @@ async function main(): Promise<void> {
   const now = Date.now()
   await seedSession('demo-free-session', false, now)
   await seedSession('demo-paid-session', true, now)
-  console.info('Seeded demo-free-session (teaser) and demo-paid-session (full)')
+  console.info(
+    'Seeded demo-free-session (teaser) and demo-paid-session (full) with 6-step profiles',
+  )
 }
 
 try {

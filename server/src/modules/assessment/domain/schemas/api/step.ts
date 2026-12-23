@@ -1,6 +1,5 @@
 /**
  * @file 分步保存 API 形状
- * @author WorkBuddy
  */
 
 import { z } from 'zod'
@@ -38,7 +37,9 @@ export const ProgressResponseSchema = z.object({
   session: AssessmentSessionSchema,
   profile: AssessmentProfileSchema,
   missingSteps: z.array(AssessmentStepSchema),
+  missingEnhancedSteps: z.array(AssessmentStepSchema),
   allowedTransitions: z.array(AssessmentStatusSchema),
   stateMachineVersion: z.string(),
+  flowVersion: z.string(),
 })
 export type ProgressResponse = z.infer<typeof ProgressResponseSchema>

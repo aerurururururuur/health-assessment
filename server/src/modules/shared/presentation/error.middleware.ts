@@ -1,6 +1,5 @@
 /**
  * @file 统一错误中间件
- * @author WorkBuddy
  */
 
 import type { NextFunction, Request, Response } from 'express'

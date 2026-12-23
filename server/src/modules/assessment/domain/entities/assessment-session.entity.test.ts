@@ -1,6 +1,5 @@
 /**
  * @file 会话实体状态机单元测试
- * @author WorkBuddy
  */
 
 import { describe, expect, it } from 'vitest'

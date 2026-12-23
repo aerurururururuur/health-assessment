@@ -1,6 +1,5 @@
 /**
  * @file 测评模块配置形状
- * @author WorkBuddy
  */
 
 import { z } from 'zod'

@@ -1,6 +1,5 @@
 /**
  * @file 幂等记录仓储 PostgreSQL 实现
- * @author WorkBuddy
  *
  * 主键即幂等键；save 返回 null 表示并发下已有记录，调用方应重新读取并核对指纹。
  */

@@ -1,6 +1,5 @@
 /**
  * @file 测评模块领域错误
- * @author WorkBuddy
  */
 
 import { DomainError } from '../../../shared/domain/errors/index.js'

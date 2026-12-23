@@ -1,6 +1,5 @@
 /**
  * @file 测评核心流程端到端集成测试（真实 PostgreSQL + HTTP）
- * @author WorkBuddy
  *
  * 覆盖分步保存、进度恢复、乱序/重复/并发、算法落库、服务端脱敏、
  * 支付回调幂等与付费前后差异化返回。仅在配置测试库时运行。
@@ -26,6 +25,31 @@ const BODY = {
   data: { age: 30, heightCm: 175, weightKg: 80, targetWeightKg: 72 },
 }
 const ACTIVITY = { step: 'activity', data: { activityFrequency: 'moderate' } }
+const IDENTITY_FULL = {
+  step: 'identity',
+  data: { gender: 'male', goal: 'lose_weight', experience: 'beginner' },
+}
+const BODY_FULL = {
+  step: 'body',
+  data: { age: 30, heightCm: 175, weightKg: 80, targetWeightKg: 72, bodyType: 'average' },
+}
+const ACTIVITY_FULL = {
+  step: 'activity',
+  data: { activityFrequency: 'moderate', workSchedule: 'mixed', dailySteps: 8000 },
+}
+const LIFESTYLE = {
+  step: 'lifestyle',
+  data: { sleepHours: 7.5, energyLevel: 'high', stressLevel: 'low' },
+}
+const NUTRITION = {
+  step: 'nutrition',
+  data: { waterLiters: 2, mealsPerDay: 3, dietPattern: 'balanced', lateNightSnack: false },
+}
+const GOAL_EVENT = {
+  step: 'goalEvent',
+  data: { upcomingEvent: 'vacation', targetAreas: ['belly', 'legs'] },
+}
+const FULL_STEPS = [IDENTITY_FULL, BODY_FULL, ACTIVITY_FULL, LIFESTYLE, NUTRITION, GOAL_EVENT]
 
 /** 断言非会员响应中受保护字段完全不存在（而非为 null）。 */
 function expectTeaser(result: Record<string, unknown> | undefined): void {
@@ -53,9 +77,9 @@ function expectFull(result: Record<string, unknown> | undefined): void {
   expect((result?.['projection'] as unknown[]).length).toBeGreaterThan(0)
   expect(typeof result?.['targetDate']).toBe('number')
   expect(typeof result?.['weeklyRateKg']).toBe('number')
-  expect(result?.['algorithmVersion']).toBe('bayes-v1')
+  expect(result?.['algorithmVersion']).toBe('bayes-v2')
   expect(typeof result?.['inputHash']).toBe('string')
-  expect(result?.['explain']).toMatchObject({ algorithmVersion: 'bayes-v1' })
+  expect(result?.['explain']).toMatchObject({ algorithmVersion: 'bayes-v2' })
 }
 
 describeWithDb('测评全流程（真实 PostgreSQL + HTTP）', () => {
@@ -423,8 +447,8 @@ describeWithDb('测评全流程（真实 PostgreSQL + HTTP）', () => {
     const sessionId = await newSession()
     const flow = await api(server.baseUrl, '/api/assessment/flow')
     expect(flow.status).toBe(200)
-    expect(flow.body.result?.['version']).toBe('flow-v2')
-    expect((flow.body.result?.['steps'] as unknown[]).length).toBe(3)
+    expect(flow.body.result?.['version']).toBe('flow-v3')
+    expect((flow.body.result?.['steps'] as unknown[]).length).toBe(6)
 
     const access = await api(server.baseUrl, `/api/assessment/sessions/${sessionId}/access`)
     expect(access.status).toBe(200)
@@ -483,20 +507,19 @@ describeWithDb('测评全流程（真实 PostgreSQL + HTTP）', () => {
       [sessionId],
     )
     const row = dbResult.rows[0]
-    expect(row?.['algorithm_version']).toBe('bayes-v1')
+    expect(row?.['algorithm_version']).toBe('bayes-v2')
     expect(row?.['input_hash']).toBe(full.body.result?.['inputHash'])
-    expect(row?.['bayes_explain']).toMatchObject({ algorithmVersion: 'bayes-v1' })
-    expect(Object.keys(row?.['input_snapshot'] ?? {}).sort()).toEqual(
-      [
-        'activityFrequency',
-        'age',
-        'gender',
-        'goal',
-        'heightCm',
-        'targetWeightKg',
-        'weightKg',
-      ].sort(),
-    )
+    expect(row?.['bayes_explain']).toMatchObject({ algorithmVersion: 'bayes-v2' })
+    expect(Object.keys(row?.['input_snapshot'] ?? {}).length).toBe(21)
+    expect(row?.['input_snapshot']).toMatchObject({
+      gender: 'male',
+      goal: 'lose_weight',
+      age: 30,
+      heightCm: 175,
+      weightKg: 80,
+      targetWeightKg: 72,
+      activityFrequency: 'moderate',
+    })
     expect((row?.['projection'] as unknown[]).length).toBeGreaterThan(0)
 
     const again = await api(server.baseUrl, `/api/assessment/sessions/${sessionId}/assessment`, {
@@ -557,5 +580,113 @@ describeWithDb('测评全流程（真实 PostgreSQL + HTTP）', () => {
       [sessionId],
     )
     expect(events.rows[0]?.['count']).toBe(1)
+  })
+
+  it('六步流程由同一份配置驱动：字段元数据、进度与校验规则一致', async () => {
+    const sessionId = await newSession()
+    const flow = await api(server.baseUrl, '/api/assessment/flow')
+    const steps = flow.body.result?.['steps'] as Record<string, unknown>[]
+    expect(steps.length).toBe(6)
+    expect(steps.flatMap((step) => step['fields'] as unknown[]).length).toBe(21)
+    expect(flow.body.result?.['inference']).toMatchObject({ maxEvidenceCount: 17 })
+    expect(flow.body.result?.['inference']).toMatchObject({
+      excludedFields: ['eventDate', 'targetAreas'],
+    })
+
+    const progress = await api(server.baseUrl, `/api/assessment/sessions/${sessionId}/progress`)
+    expect(progress.body.result?.['flowVersion']).toBe('flow-v3')
+    expect(progress.body.result?.['missingEnhancedSteps']).toEqual([
+      'lifestyle',
+      'nutrition',
+      'goalEvent',
+    ])
+
+    // 新增维度的边界由服务端按定义校验，前端无法绕过
+    const bad = await api(server.baseUrl, `/api/assessment/sessions/${sessionId}/steps`, {
+      method: 'POST',
+      body: { step: 'lifestyle', data: { sleepHours: 99 } },
+    })
+    expect(bad.status).toBe(400)
+    expect(bad.body.details).toHaveProperty('sleepHours')
+  })
+
+  it('目标与体重方向冲突在提交当场拒绝，不再等到生成报告时才 400', async () => {
+    const sessionId = await newSession()
+    expect(
+      (
+        await api(server.baseUrl, `/api/assessment/sessions/${sessionId}/steps`, {
+          method: 'POST',
+          body: IDENTITY,
+        })
+      ).status,
+    ).toBe(200)
+    const conflict = await api(server.baseUrl, `/api/assessment/sessions/${sessionId}/steps`, {
+      method: 'POST',
+      body: { step: 'body', data: { age: 20, heightCm: 166, weightKg: 55, targetWeightKg: 55 } },
+    })
+    expect(conflict.status).toBe(400)
+    expect(conflict.body.details).toHaveProperty('targetWeightKg')
+    const profileRows = await getPool().query(
+      'SELECT COUNT(*)::int AS count FROM assessment_profiles WHERE session_id = $1',
+      [sessionId],
+    )
+    expect(profileRows.rows[0]?.['count']).toBe(1)
+    const profile = await getPool().query(
+      'SELECT weight_kg, goal FROM assessment_profiles WHERE session_id = $1',
+      [sessionId],
+    )
+    expect(profile.rows[0]?.['weight_kg']).toBeNull()
+    expect(profile.rows[0]?.['goal']).toBe('lose_weight')
+    const events = await getPool().query(
+      'SELECT COUNT(*)::int AS count FROM assessment_step_events WHERE session_id = $1',
+      [sessionId],
+    )
+    expect(events.rows[0]?.['count']).toBe(1)
+    const progress = await api(server.baseUrl, `/api/assessment/sessions/${sessionId}/progress`)
+    expect(progress.body.result?.['session']).toMatchObject({ version: 1 })
+  })
+
+  it('六步完整档案比三步核心档案证据更多、后验更窄、数据完整度更高', async () => {
+    const coreId = await newSession()
+    const fullId = await newSession()
+    await completeAssessment(coreId)
+    for (const step of FULL_STEPS) {
+      const res = await api(server.baseUrl, `/api/assessment/sessions/${fullId}/steps`, {
+        method: 'POST',
+        body: step,
+      })
+      expect(res.status, JSON.stringify(step)).toBe(200)
+    }
+    expect(
+      (
+        await api(server.baseUrl, `/api/assessment/sessions/${fullId}/assessment`, {
+          method: 'POST',
+        })
+      ).status,
+    ).toBe(200)
+
+    const rows = await getPool().query(
+      `SELECT session_id, bayes_explain, input_snapshot FROM assessment_results
+       WHERE session_id = ANY($1::text[])`,
+      [[coreId, fullId]],
+    )
+    const core = rows.rows.find((row) => row['session_id'] === coreId)
+    const full = rows.rows.find((row) => row['session_id'] === fullId)
+    expect(core?.['bayes_explain']['evidence'].length).toBe(5)
+    expect(full?.['bayes_explain']['evidence'].length).toBe(17)
+    expect(full?.['bayes_explain']['posterior']['sdKgPerWeek']).toBeLessThan(
+      core?.['bayes_explain']['posterior']['sdKgPerWeek'],
+    )
+    expect(full?.['bayes_explain']['dataCompleteness']['uncertaintyReduction']).toBeGreaterThan(
+      core?.['bayes_explain']['dataCompleteness']['uncertaintyReduction'],
+    )
+    expect(core?.['bayes_explain']['dataCompleteness']['collectedFields']).toBe(7)
+    expect(full?.['bayes_explain']['dataCompleteness']['collectedFields']).toBe(20)
+    expect(full?.['bayes_explain']['dataCompleteness']['missingEnhancedSteps']).toEqual([])
+    expect(Object.keys(full?.['input_snapshot'] ?? {}).length).toBe(21)
+
+    const timeline = await api(server.baseUrl, `/api/assessment/sessions/${fullId}/timeline`)
+    expect((timeline.body.result?.['events'] as unknown[]).length).toBe(6)
+    expect(timeline.body.result?.['consistent']).toBe(true)
   })
 })

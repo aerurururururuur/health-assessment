@@ -1,6 +1,5 @@
 /**
  * @file 事件流重放单元测试
- * @author WorkBuddy
  */
 
 import { describe, expect, it } from 'vitest'

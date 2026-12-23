@@ -1,9 +1,7 @@
-/* 健康测评 · 前端流程（服务端为唯一数据权威） */
+/* 健康测评 · 配置驱动前端（服务端为唯一数据权威） */
 (() => {
   'use strict'
 
-  const STEPS = ['identity', 'body', 'activity']
-  const STEP_TITLES = ['基本信息', '身体数据', '运动频率']
   const CATEGORY_LABELS = {
     underweight: '偏轻 · 关注营养',
     normal: '健康区间',
@@ -18,6 +16,7 @@
     version: 0,
     stepIndex: 0,
     profile: null,
+    flow: null,
     busy: false,
   }
 
@@ -28,6 +27,12 @@
     const url = new URL(window.location.href)
     url.searchParams.set('session', sessionId)
     return `${url.pathname}${url.search}`
+  }
+
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    })[c])
   }
 
   function showView(name) {
@@ -104,53 +109,104 @@
     }
   }
 
-  function renderStep() {
-    const step = STEPS[state.stepIndex]
-    $('stepCounter').textContent = `第 ${state.stepIndex + 1} / 3 步`
-    $('stepTitle').textContent = STEP_TITLES[state.stepIndex]
-    $('progressFill').style.width = `${((state.stepIndex + 1) / STEPS.length) * 100}%`
-    for (const label of document.querySelectorAll('[data-step-label]')) {
-      label.classList.toggle('current', label.getAttribute('data-step-label') === step)
-    }
-    for (const panel of document.querySelectorAll('.step-panel')) {
-      panel.hidden = panel.getAttribute('data-panel') !== step
-    }
-    $('backBtn').hidden = state.stepIndex === 0
-    $('nextLabel').textContent = state.stepIndex === STEPS.length - 1 ? '生成评估报告' : '下一步'
+  /** 由字段定义生成控件；加字段、加步骤都无需改前端代码。 */
+  function choiceFieldHtml(field) {
+    const options = field.options || []
+    const stacked = options.length > 3
+    const layout = stacked ? 'choice-stack' : options.length <= 2 ? 'choice-grid two' : 'choice-grid three'
+    const inputType = field.kind === 'multi' ? 'checkbox' : 'radio'
+    const choices = options.map((option) => `
+      <label class="choice ${stacked ? 'row-choice' : ''}">
+        <input type="${inputType}" name="${escapeHtml(field.id)}" value="${escapeHtml(option.value)}" />
+        <span class="choice-body"><strong>${escapeHtml(option.label)}</strong>${option.hint ? `<small>${escapeHtml(option.hint)}</small>` : ''}</span>
+      </label>`).join('')
+    return `
+      <div class="field-group">
+        <label class="field-label">${escapeHtml(field.label)}${field.required ? ' <em>*</em>' : ' <small>（选填）</small>'}</label>
+        <div class="${layout}">${choices}</div>
+        ${field.hint ? `<div class="field-hint">${escapeHtml(field.hint)}</div>` : ''}
+      </div>`
+  }
 
+  function numberFieldHtml(field) {
+    if (field.kind === 'date') {
+      return `
+        <label class="num-field"><span>${escapeHtml(field.label)} <em>选填</em></span>
+          <div class="input-unit"><input id="field-${escapeHtml(field.id)}" name="${escapeHtml(field.id)}" type="date" /><em>日期</em></div>
+        </label>`
+    }
+    const range = field.min !== undefined && field.max !== undefined ? `${field.min}–${field.max} ${field.unit || ''}` : ''
+    return `
+      <label class="num-field"><span>${escapeHtml(field.label)} <em>${escapeHtml(range)}</em></span>
+        <div class="input-unit"><input id="field-${escapeHtml(field.id)}" name="${escapeHtml(field.id)}" type="number" inputmode="decimal"
+          ${field.min !== undefined ? `min="${field.min}"` : ''} ${field.max !== undefined ? `max="${field.max}"` : ''}
+          step="${field.step || 1}" placeholder="" /><em>${escapeHtml(field.unit || '')}</em></div>
+      </label>`
+  }
+
+  function stepHtml(step) {
+    const choices = step.fields.filter((f) => ['enum', 'boolean', 'multi'].includes(f.kind)).map(choiceFieldHtml).join('')
+    const numbers = step.fields.filter((f) => ['number', 'date'].includes(f.kind))
+    const numberBlock = numbers.length > 0 ? `<div class="number-grid">${numbers.map(numberFieldHtml).join('')}</div>` : ''
+    const hint = step.tier === 'enhanced' ? '<div class="hint-box">补充维度会收窄置信带；跳过仍可评估，但结果不确定性更高。</div>' : ''
+    return `<h2>${escapeHtml(step.title)}</h2><p class="step-desc">${escapeHtml(step.description)}</p>${choices}${numberBlock}${hint}`
+  }
+
+  function fillStep(step) {
     const profile = state.profile || {}
-    if (step === 'identity') {
-      for (const radio of document.querySelectorAll('input[name="gender"], input[name="goal"]')) {
-        radio.checked = profile[radio.name] === radio.value
-      }
-    } else if (step === 'body') {
-      for (const field of ['age', 'heightCm', 'weightKg', 'targetWeightKg']) {
-        $(`field-${field}`).value = profile[field] === null || profile[field] === undefined ? '' : String(profile[field])
-      }
-    } else {
-      for (const radio of document.querySelectorAll('input[name="activityFrequency"]')) {
-        radio.checked = profile.activityFrequency === radio.value
+    for (const field of step.fields) {
+      const value = profile[field.id]
+      if (value === null || value === undefined) continue
+      if (field.kind === 'multi') {
+        const selected = Array.isArray(value) ? value : []
+        for (const input of document.querySelectorAll(`input[name="${field.id}"]`)) {
+          input.checked = selected.includes(input.value)
+        }
+      } else if (field.kind === 'date') {
+        const input = $(`field-${field.id}`)
+        if (input) input.value = new Date(value).toISOString().slice(0, 10)
+      } else if (field.kind === 'number') {
+        const input = $(`field-${field.id}`)
+        if (input) input.value = String(value)
+      } else {
+        const target = document.querySelector(`input[name="${field.id}"][value="${field.kind === 'boolean' ? String(value) : value}"]`)
+        if (target) target.checked = true
       }
     }
+  }
+
+  function renderStep() {
+    const steps = state.flow.steps
+    const step = steps[state.stepIndex]
+    $('stepCounter').textContent = `第 ${state.stepIndex + 1} / ${steps.length} 步`
+    $('stepTitle').textContent = step.title
+    $('progressFill').style.width = `${((state.stepIndex + 1) / steps.length) * 100}%`
+    $('progressLabels').innerHTML = steps.map((s) =>
+      `<span data-step-label="${escapeHtml(s.id)}" class="${s.id === step.id ? 'current' : ''}">${escapeHtml(s.title)}</span>`,
+    ).join('')
+    $('stepPanel').innerHTML = stepHtml(step)
+    $('backBtn').hidden = state.stepIndex === 0
+    $('nextLabel').textContent = state.stepIndex === steps.length - 1 ? '生成评估报告' : '下一步'
+    fillStep(step)
     clearError()
   }
 
   function collectStepData(step) {
-    if (step === 'identity' || step === 'activity') {
-      const name = step === 'identity' ? 'gender' : 'activityFrequency'
-      const checked = document.querySelector(`input[name="${name}"]:checked`)
-      const data = {}
-      if (checked) data[name] = checked.value
-      if (step === 'identity') {
-        const goal = document.querySelector('input[name="goal"]:checked')
-        if (goal) data.goal = goal.value
-      }
-      return data
-    }
     const data = {}
-    for (const field of ['age', 'heightCm', 'weightKg', 'targetWeightKg']) {
-      const raw = $(`field-${field}`).value.trim()
-      data[field] = raw === '' ? null : Number(raw)
+    for (const field of step.fields) {
+      if (field.kind === 'multi') {
+        const selected = Array.from(document.querySelectorAll(`input[name="${field.id}"]:checked`)).map((input) => input.value)
+        if (selected.length > 0 || field.required) data[field.id] = selected
+      } else if (['enum', 'boolean'].includes(field.kind)) {
+        const checked = document.querySelector(`input[name="${field.id}"]:checked`)
+        if (checked) data[field.id] = field.kind === 'boolean' ? checked.value === 'true' : checked.value
+      } else {
+        const input = $(`field-${field.id}`)
+        if (!input) continue
+        const raw = input.value.trim()
+        if (raw === '') continue
+        data[field.id] = field.kind === 'date' ? new Date(`${raw}T00:00:00`).getTime() : Number(raw)
+      }
     }
     return data
   }
@@ -202,8 +258,9 @@
       await showResultPage()
       return
     }
-    const firstMissing = STEPS.findIndex((step) => progress.missingSteps.includes(step))
-    state.stepIndex = firstMissing === -1 ? STEPS.length - 1 : firstMissing
+    const missing = [...progress.missingSteps, ...progress.missingEnhancedSteps]
+    const firstMissing = state.flow.steps.findIndex((step) => missing.includes(step.id))
+    state.stepIndex = firstMissing === -1 ? state.flow.steps.length - 1 : firstMissing
     renderStep()
     showView('form')
   }
@@ -211,12 +268,20 @@
   async function showResultPage() {
     showView('loading')
     if (state.sessionId === null) {
+      showView('landing')
       throw new Error('缺少测评会话')
     }
-    await request(`/api/assessment/sessions/${state.sessionId}/assessment`, { method: 'POST' })
-    const result = await request(`/api/assessment/sessions/${state.sessionId}/result`)
-    renderResult(result)
-    showView('result')
+    try {
+      await request(`/api/assessment/sessions/${state.sessionId}/assessment`, { method: 'POST' })
+      const result = await request(`/api/assessment/sessions/${state.sessionId}/result`)
+      renderResult(result)
+      showView('result')
+    } catch (error) {
+      // 生成失败必须退回表单并显示服务端原因，不能永久卡在加载态
+      showView('form')
+      renderStep()
+      showError(formatDetails(error.details) || error.message || '生成报告失败，请检查所填内容')
+    }
   }
 
   function formatDate(timestamp) {
@@ -263,6 +328,7 @@
 
   function renderResult(result) {
     const isFull = result.access === 'full'
+    const completeness = result.dataCompleteness || (result.explain && result.explain.dataCompleteness)
     $('metricBmi').textContent = Number(result.bmi).toFixed(1)
     $('metricCategory').textContent = CATEGORY_LABELS[result.bmiCategory] || result.bmiCategory
     $('metricCalories').textContent = Number(result.dailyCalories).toLocaleString('zh-CN')
@@ -271,6 +337,9 @@
     $('resultSubtitle').textContent = isFull
       ? '完整预测曲线已解锁。'
       : '以下为基础评估，完整目标预测曲线需解锁后查看。'
+    $('completenessNote').textContent = completeness
+      ? `数据完整度 ${completeness.collectedFields}/${completeness.totalFields} 字段 · ${completeness.answeredSteps}/${completeness.totalSteps} 步 · ${completeness.evidenceCount}/${completeness.maxEvidenceCount} 条证据 · 不确定度下降 ${(completeness.uncertaintyReduction * 100).toFixed(1)}%`
+      : ''
     $('upsellMessage').textContent = result.upsellMessage || '解锁完整目标预测曲线'
 
     const chartStage = $('chartStage')
@@ -278,7 +347,9 @@
     chartStage.classList.toggle('is-locked', !isFull)
     $('lockedOverlay').hidden = isFull
     $('upsellBanner').hidden = isFull
-    $('chartLegend').textContent = isFull ? `${result.projection.length} 周推演` : '会员可见'
+    $('chartLegend').textContent = isFull
+      ? `${result.projection.length} 周推演 · ${completeness ? completeness.evidenceCount + ' 条证据' : ''}`
+      : '会员可见'
 
     $('metricTargetCard').classList.toggle('is-unlocked', isFull)
     $('metricTargetDate').textContent = isFull ? formatDate(result.targetDate) : '••••'
@@ -313,7 +384,7 @@
         },
       })
       const result = await request(`/api/assessment/sessions/${state.sessionId}/result`)
-        renderResult(result)
+      renderResult(result)
       closePayModal()
       toast('订阅已激活，完整报告已解锁')
     } catch (error) {
@@ -351,21 +422,24 @@
     })
     $('assessmentForm').addEventListener('submit', async (event) => {
       event.preventDefault()
-      if (state.busy || state.sessionId === null) return
-      const step = STEPS[state.stepIndex]
+      if (state.busy || state.sessionId === null || state.flow === null) return
+      const step = state.flow.steps[state.stepIndex]
       const data = collectStepData(step)
-      const required = step === 'identity' ? ['gender', 'goal'] : step === 'activity' ? ['activityFrequency'] : ['age', 'heightCm', 'weightKg', 'targetWeightKg']
-      const missing = required.filter((field) => data[field] === null || data[field] === undefined || data[field] === '')
+      const missing = step.fields.filter((field) => {
+        if (!field.required) return false
+        const value = data[field.id]
+        return value === undefined || value === null || value === '' || Number.isNaN(value)
+      })
       if (missing.length > 0) {
-        showError('请先完整填写本步内容，再继续下一步。')
+        showError(`请先完整填写本步内容：${missing.map((f) => f.label).join('、')}`)
         return
       }
       state.busy = true
       const nextBtn = $('nextBtn')
       nextBtn.disabled = true
       try {
-        await saveStep(step, data)
-        if (state.stepIndex === STEPS.length - 1) {
+        await saveStep(step.id, data)
+        if (state.stepIndex === state.flow.steps.length - 1) {
           await showResultPage()
         } else {
           state.stepIndex += 1
@@ -398,6 +472,13 @@
     bindEvents()
     $('demoFreeLink').href = sessionUrl('demo-free-session')
     $('demoPaidLink').href = sessionUrl('demo-paid-session')
+
+    try {
+      state.flow = await request('/api/assessment/flow')
+    } catch (error) {
+      toast(error.message || '流程配置加载失败')
+      return
+    }
 
     const urlSession = new URLSearchParams(window.location.search).get('session')
     const storedSession = getStoredSession()

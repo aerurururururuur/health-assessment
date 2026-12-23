@@ -1,17 +1,16 @@
 /**
  * @file 步骤校验器单元测试
- * @author WorkBuddy
  */
 
 import { describe, expect, it } from 'vitest'
 import { InvalidStepError } from '../errors/index.js'
-import type { AssessmentProfile } from '../schemas/index.js'
+import { AssessmentProfileSchema, type AssessmentProfile } from '../schemas/index.js'
 import { StepValidator } from './step.validator.js'
 
 const validBody = { age: 30, heightCm: 175, weightKg: 80, targetWeightKg: 72 }
 
 function fullProfile(overrides: Partial<AssessmentProfile> = {}): AssessmentProfile {
-  return {
+  return AssessmentProfileSchema.parse({
     sessionId: 's1',
     gender: 'male',
     goal: 'lose_weight',
@@ -22,7 +21,7 @@ function fullProfile(overrides: Partial<AssessmentProfile> = {}): AssessmentProf
     activityFrequency: 'moderate',
     updatedAt: 1,
     ...overrides,
-  }
+  })
 }
 
 describe('StepValidator', () => {

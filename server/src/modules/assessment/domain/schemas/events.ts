@@ -1,8 +1,7 @@
 /**
  * @file 事件溯源、幂等、流程定义与访问策略的数据形状（唯一真理源）
- * @author WorkBuddy
  *
- * 借鉴参考竞品 funnel 的配置化思路：步骤定义与条件规则由服务端下发，
+ * 借鉴参考竞品 funnel 的配置化思路：步骤与字段定义由服务端下发，
  * 事件流与幂等记录让「进度怎么来的、请求重放了几次」成为可查询事实。
  */
 
@@ -31,19 +30,57 @@ export const IdempotencyRecordSchema = z.object({
 })
 export type IdempotencyRecord = z.infer<typeof IdempotencyRecordSchema>
 
-/** 流程定义：服务端下发步骤与条件规则，前端无需硬编码步骤顺序。 */
+/** 单选/多选选项的展示元数据。 */
+export const FieldOptionSchema = z.object({
+  value: z.string(),
+  label: z.string(),
+  hint: z.string().optional(),
+})
+export type FieldOption = z.infer<typeof FieldOptionSchema>
+
+/**
+ * 字段定义：既驱动前端渲染，也由 StepValidator 生成 Zod 校验规则。
+ * evidence 说明该字段映射成哪条似然观测；未标注的字段不参与速率推断。
+ */
+export const FieldDefinitionSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  kind: z.enum(['enum', 'number', 'boolean', 'multi', 'date']),
+  required: z.boolean(),
+  options: z.array(FieldOptionSchema).optional(),
+  min: z.number().optional(),
+  max: z.number().optional(),
+  step: z.number().positive().optional(),
+  integer: z.boolean().optional(),
+  unit: z.string().optional(),
+  hint: z.string().optional(),
+  evidence: z.string().optional(),
+})
+export type FieldDefinition = z.infer<typeof FieldDefinitionSchema>
+
+/** 单个步骤定义；core 为评估必需，enhanced 为提升置信度的补充维度。 */
+export const FlowStepDefinitionSchema = z.object({
+  id: AssessmentStepSchema,
+  order: z.number().int().positive(),
+  tier: z.enum(['core', 'enhanced']),
+  title: z.string(),
+  description: z.string(),
+  fields: z.array(FieldDefinitionSchema),
+})
+export type FlowStepDefinition = z.infer<typeof FlowStepDefinitionSchema>
+
+/** 流程定义：服务端下发步骤、字段与条件规则，前端无需硬编码步骤顺序。 */
 export const FlowDefinitionSchema = z.object({
   version: z.string(),
   algorithmVersion: z.string(),
-  steps: z.array(
-    z.object({
-      id: AssessmentStepSchema,
-      order: z.number().int().positive(),
-      title: z.string(),
-      fields: z.array(z.string()),
-    }),
-  ),
+  steps: z.array(FlowStepDefinitionSchema),
   conditions: z.array(z.object({ when: z.string(), then: z.string() })),
+  inference: z.object({
+    formula: z.string(),
+    maxEvidenceCount: z.number().int().positive(),
+    excludedFields: z.array(z.string()),
+    note: z.string(),
+  }),
 })
 export type FlowDefinition = z.infer<typeof FlowDefinitionSchema>
 

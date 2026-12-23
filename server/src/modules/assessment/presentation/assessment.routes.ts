@@ -1,6 +1,5 @@
 /**
  * @file 测评模块路由与 OpenAPI 定义
- * @author WorkBuddy
  */
 
 import { Router } from 'express'

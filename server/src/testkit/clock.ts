@@ -1,6 +1,5 @@
 /**
  * @file 固定时钟测试替身
- * @author WorkBuddy
  */
 
 import type { TimeProvider } from '../modules/shared/domain/ports/index.js'

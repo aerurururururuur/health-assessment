@@ -1,6 +1,5 @@
 /**
  * @file 健康评估算法单元测试
- * @author WorkBuddy
  */
 
 import { describe, expect, it } from 'vitest'
@@ -114,8 +113,8 @@ describe('HealthEvaluator', () => {
 
   it('暴露完整贝叶斯解释链与可复现元数据', () => {
     const result = evaluator.evaluate(completeProfile(), now)
-    expect(result.algorithmVersion).toBe('bayes-v1')
-    expect(result.explain.algorithmVersion).toBe('bayes-v1')
+    expect(result.algorithmVersion).toBe('bayes-v2')
+    expect(result.explain.algorithmVersion).toBe('bayes-v2')
     expect(result.explain.formula).toContain('λ_post')
     expect(result.explain.evidence.length).toBe(5)
     expect(result.explain.evidence.map((item) => item.source)).toEqual([
@@ -128,7 +127,7 @@ describe('HealthEvaluator', () => {
     expect(result.explain.posterior.precision).toBeGreaterThan(result.explain.prior.precision)
     expect(result.explain.posterior.sdKgPerWeek).toBeLessThan(result.explain.prior.sdKgPerWeek)
     expect(result.explain.decision.disclaimer).toContain('非临床结论')
-    expect(result.inputSnapshot).toEqual({
+    expect(result.inputSnapshot).toMatchObject({
       gender: 'male',
       goal: 'lose_weight',
       age: 30,
@@ -137,7 +136,65 @@ describe('HealthEvaluator', () => {
       targetWeightKg: 72,
       activityFrequency: 'moderate',
     })
+    expect(Object.keys(result.inputSnapshot).length).toBe(21)
     expect(result.inputHash).toMatch(/^[0-9a-f]{8}$/)
+  })
+
+  it('补充维度越多，证据条数越多且后验不确定度越低', () => {
+    const core = evaluator.evaluate(completeProfile(), now)
+    const partial = evaluator.evaluate(
+      completeProfile({ sleepHours: 7.5, energyLevel: 'high', stressLevel: 'low' }),
+      now,
+    )
+    const full = evaluator.evaluate(
+      completeProfile({
+        experience: 'beginner',
+        bodyType: 'average',
+        workSchedule: 'mixed',
+        dailySteps: 8000,
+        sleepHours: 7.5,
+        energyLevel: 'high',
+        stressLevel: 'low',
+        waterLiters: 2,
+        mealsPerDay: 3,
+        dietPattern: 'balanced',
+        lateNightSnack: false,
+        upcomingEvent: 'vacation',
+        eventDate: now + 60 * 24 * 60 * 60 * 1000,
+        targetAreas: ['belly'],
+      }),
+      now,
+    )
+    expect(core.explain.evidence.length).toBe(5)
+    expect(partial.explain.evidence.length).toBe(8)
+    expect(full.explain.evidence.length).toBe(17)
+    expect(full.explain.posterior.sdKgPerWeek).toBeLessThan(partial.explain.posterior.sdKgPerWeek)
+    expect(partial.explain.posterior.sdKgPerWeek).toBeLessThan(core.explain.posterior.sdKgPerWeek)
+    expect(full.explain.dataCompleteness.uncertaintyReduction).toBeGreaterThan(
+      core.explain.dataCompleteness.uncertaintyReduction,
+    )
+    expect(core.explain.dataCompleteness.collectedFields).toBe(7)
+    expect(full.explain.dataCompleteness.collectedFields).toBe(21)
+    expect(core.explain.dataCompleteness.missingEnhancedSteps).toEqual([
+      'lifestyle',
+      'nutrition',
+      'goalEvent',
+    ])
+    expect(full.explain.dataCompleteness.missingEnhancedSteps).toEqual([])
+    // 事件日期与目标部位不参与速率推断
+    expect(full.explain.evidence.map((item) => item.source)).not.toContain('eventDate')
+    expect(full.explain.evidence.map((item) => item.source)).not.toContain('targetAreas')
+  })
+
+  it('事件日期只做可行性判定，不为赶日期调高速率', () => {
+    const withDate = evaluator.evaluate(
+      completeProfile({ eventDate: now + 7 * 24 * 60 * 60 * 1000 }),
+      now,
+    )
+    const withoutDate = evaluator.evaluate(completeProfile(), now)
+    expect(withDate.explain.feasibility.feasible).toBe(false)
+    expect(withDate.weeklyRateKg).toBe(withoutDate.weeklyRateKg)
+    expect(withDate.projection.length).toBe(withoutDate.projection.length)
   })
 
   it('输入指纹对计算输入敏感，但对会话标识与时间戳不敏感', () => {

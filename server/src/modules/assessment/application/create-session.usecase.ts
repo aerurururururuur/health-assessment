@@ -1,6 +1,5 @@
 /**
  * @file 创建测评会话用例
- * @author WorkBuddy
  *
  * 匿名身份由服务端生成，前端不得自选 sessionId；后续请求以该 ID 作为持有凭证。
  */

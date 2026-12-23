@@ -1,6 +1,5 @@
 /**
  * @file 触发健康评估用例
- * @author WorkBuddy
  */
 
 import type { TimeProvider } from '../../shared/domain/ports/index.js'

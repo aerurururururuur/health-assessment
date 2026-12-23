@@ -1,6 +1,5 @@
 /**
  * @file 测评基础设施层 barrel
- * @author WorkBuddy
  */
 
 export * from './pg-idempotency-repository.js'

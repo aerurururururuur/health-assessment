@@ -1,6 +1,5 @@
 /**
  * @file 测评领域层 barrel
- * @author WorkBuddy
  */
 
 export * from './entities/index.js'

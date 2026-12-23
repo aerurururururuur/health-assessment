@@ -1,6 +1,5 @@
 /**
  * @file 测评会话仓储端口
- * @author WorkBuddy
  */
 
 import type { AssessmentSession } from '../schemas/index.js'

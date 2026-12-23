@@ -1,32 +1,345 @@
 /**
- * @file 测评流程定义（领域常量）
- * @author WorkBuddy
+ * @file 测评流程定义（领域常量，配置驱动的唯一真实源）
  *
- * 参考竞品把 funnel 做成配置的做法，把步骤、字段与条件规则收敛为服务端 SSOT，
- * 前端按定义渲染，新增步骤不必改接口。条件是声明式的，便于后续扩展为服务端分支引擎。
+ * 参考竞品把 funnel 做成配置的做法，把步骤、字段展示元数据、校验边界与
+ * 贝叶斯证据用途收敛为服务端 SSOT：前端按定义渲染，StepValidator 按定义生成
+ * Zod 规则，HealthEvaluator 按定义映射似然观测。新增步骤不改接口、不改前端。
  */
 
 import { FlowDefinitionSchema, type FlowDefinition } from '../schemas/index.js'
+import { BAYES_FORMULA } from './bayes-formula.js'
 
-/** 当前流程版本与步骤定义。 */
+/** 当前流程版本与 6 步 21 字段定义。 */
 export const FLOW_DEFINITION: FlowDefinition = FlowDefinitionSchema.parse({
-  version: 'flow-v2',
-  algorithmVersion: 'bayes-v1',
+  version: 'flow-v3',
+  algorithmVersion: 'bayes-v2',
   steps: [
-    { id: 'identity', order: 1, title: '性别与主要目标', fields: ['gender', 'goal'] },
+    {
+      id: 'identity',
+      order: 1,
+      tier: 'core',
+      title: '基本信息',
+      description: '性别、目标与训练经验，决定基础代谢与速率方向。',
+      fields: [
+        {
+          id: 'gender',
+          label: '性别',
+          kind: 'enum',
+          required: true,
+          options: [
+            { value: 'female', label: '女性' },
+            { value: 'male', label: '男性' },
+          ],
+          evidence: 'gender → 基础代谢与人群速率先验观测',
+        },
+        {
+          id: 'goal',
+          label: '主要目标',
+          kind: 'enum',
+          required: true,
+          options: [
+            { value: 'lose_weight', label: '减脂', hint: '降低体重' },
+            { value: 'gain_weight', label: '增重', hint: '增加体重' },
+            { value: 'maintain', label: '维持', hint: '保持现状' },
+          ],
+          evidence: 'goal → 曲线方向与目标幅度观测',
+        },
+        {
+          id: 'experience',
+          label: '训练经验',
+          kind: 'enum',
+          required: false,
+          hint: '有训练经验者初期变化通常更慢',
+          options: [
+            { value: 'none', label: '从未训练' },
+            { value: 'beginner', label: '刚开始' },
+            { value: 'intermediate', label: '1–3 年' },
+            { value: 'advanced', label: '3 年以上' },
+          ],
+          evidence: 'experience → 新手红利似然观测',
+        },
+      ],
+    },
     {
       id: 'body',
       order: 2,
+      tier: 'core',
       title: '身体数据',
-      fields: ['age', 'heightCm', 'weightKg', 'targetWeightKg'],
+      description: '数值越准确，BMI 与目标达成推演越贴近实际。',
+      fields: [
+        {
+          id: 'age',
+          label: '年龄',
+          kind: 'number',
+          required: true,
+          min: 14,
+          max: 100,
+          step: 1,
+          integer: true,
+          unit: '岁',
+          evidence: 'age → 年龄相关速率观测',
+        },
+        {
+          id: 'heightCm',
+          label: '身高',
+          kind: 'number',
+          required: true,
+          min: 100,
+          max: 250,
+          step: 0.1,
+          unit: 'cm',
+          evidence: 'heightCm → BMI 派生观测',
+        },
+        {
+          id: 'weightKg',
+          label: '当前体重',
+          kind: 'number',
+          required: true,
+          min: 25,
+          max: 300,
+          step: 0.1,
+          unit: 'kg',
+          evidence: 'weightKg → BMI 与热量派生观测',
+        },
+        {
+          id: 'targetWeightKg',
+          label: '目标体重',
+          kind: 'number',
+          required: true,
+          min: 25,
+          max: 300,
+          step: 0.1,
+          unit: 'kg',
+          hint: '需与所选目标一致，且与当前体重差距不超过 50%',
+          evidence: 'targetWeightKg → 目标幅度观测与目标日期',
+        },
+        {
+          id: 'bodyType',
+          label: '体型自评',
+          kind: 'enum',
+          required: false,
+          options: [
+            { value: 'lean', label: '偏瘦' },
+            { value: 'average', label: '匀称' },
+            { value: 'curvy', label: '丰满' },
+            { value: 'athletic', label: '运动型' },
+          ],
+          evidence: 'bodyType → 体型相关速率观测',
+        },
+      ],
     },
-    { id: 'activity', order: 3, title: '运动频率', fields: ['activityFrequency'] },
+    {
+      id: 'activity',
+      order: 3,
+      tier: 'core',
+      title: '活动与作息',
+      description: '活动系数直接影响每日建议摄入量与非运动性能量消耗。',
+      fields: [
+        {
+          id: 'activityFrequency',
+          label: '每周运动频率',
+          kind: 'enum',
+          required: true,
+          options: [
+            { value: 'sedentary', label: '久坐为主', hint: '几乎不运动' },
+            { value: 'light', label: '轻度活动', hint: '每周 1–3 次' },
+            { value: 'moderate', label: '中度规律', hint: '每周 3–5 次' },
+            { value: 'active', label: '高频训练', hint: '每周 6–7 次' },
+            { value: 'very_active', label: '高强度 / 体力工作', hint: '每日高强度训练或体力劳动' },
+          ],
+          evidence: 'activityFrequency → 活动系数与速率观测',
+        },
+        {
+          id: 'workSchedule',
+          label: '工作作息',
+          kind: 'enum',
+          required: false,
+          options: [
+            { value: 'seated', label: '全天久坐' },
+            { value: 'mixed', label: '坐站交替' },
+            { value: 'on_feet', label: '长时间站立走动' },
+            { value: 'shift', label: '轮班 / 不规律' },
+          ],
+          evidence: 'workSchedule → 非运动性活动消耗观测',
+        },
+        {
+          id: 'dailySteps',
+          label: '日均步数',
+          kind: 'number',
+          required: false,
+          min: 0,
+          max: 40000,
+          step: 500,
+          integer: true,
+          unit: '步',
+          evidence: 'dailySteps → 日常活动量观测',
+        },
+      ],
+    },
+    {
+      id: 'lifestyle',
+      order: 4,
+      tier: 'enhanced',
+      title: '睡眠与状态',
+      description: '恢复与依从性影响实际可达速率，补充维度可显著收窄置信带。',
+      fields: [
+        {
+          id: 'sleepHours',
+          label: '日均睡眠',
+          kind: 'number',
+          required: false,
+          min: 3,
+          max: 12,
+          step: 0.5,
+          unit: '小时',
+          evidence: 'sleepHours → 恢复状态观测',
+        },
+        {
+          id: 'energyLevel',
+          label: '日常精力',
+          kind: 'enum',
+          required: false,
+          options: [
+            { value: 'low', label: '偏低' },
+            { value: 'medium', label: '一般' },
+            { value: 'high', label: '充沛' },
+          ],
+          evidence: 'energyLevel → 依从性观测',
+        },
+        {
+          id: 'stressLevel',
+          label: '压力水平',
+          kind: 'enum',
+          required: false,
+          options: [
+            { value: 'low', label: '较低' },
+            { value: 'medium', label: '中等' },
+            { value: 'high', label: '较高' },
+          ],
+          evidence: 'stressLevel → 恢复阻力观测',
+        },
+      ],
+    },
+    {
+      id: 'nutrition',
+      order: 5,
+      tier: 'enhanced',
+      title: '饮食习惯',
+      description: '摄入结构决定热量缺口的可持续性。',
+      fields: [
+        {
+          id: 'waterLiters',
+          label: '日均饮水',
+          kind: 'number',
+          required: false,
+          min: 0.3,
+          max: 6,
+          step: 0.1,
+          unit: '升',
+          evidence: 'waterLiters → 依从性观测',
+        },
+        {
+          id: 'mealsPerDay',
+          label: '每日餐次',
+          kind: 'number',
+          required: false,
+          min: 1,
+          max: 6,
+          step: 1,
+          integer: true,
+          unit: '餐',
+          evidence: 'mealsPerDay → 饮食规律性观测',
+        },
+        {
+          id: 'dietPattern',
+          label: '饮食模式',
+          kind: 'enum',
+          required: false,
+          options: [
+            { value: 'balanced', label: '均衡饮食' },
+            { value: 'high_protein', label: '高蛋白' },
+            { value: 'low_carb', label: '低碳水' },
+            { value: 'vegetarian', label: '素食为主' },
+            { value: 'irregular', label: '不规律' },
+          ],
+          evidence: 'dietPattern → 摄入结构观测',
+        },
+        {
+          id: 'lateNightSnack',
+          label: '常吃夜宵',
+          kind: 'boolean',
+          required: false,
+          options: [
+            { value: 'true', label: '是' },
+            { value: 'false', label: '否' },
+          ],
+          evidence: 'lateNightSnack → 摄入时机观测',
+        },
+      ],
+    },
+    {
+      id: 'goalEvent',
+      order: 6,
+      tier: 'enhanced',
+      title: '目标场景',
+      description: '事件日期用于可行性判定，不改变生理速率估计。',
+      fields: [
+        {
+          id: 'upcomingEvent',
+          label: '近期重要事件',
+          kind: 'enum',
+          required: false,
+          options: [
+            { value: 'none', label: '暂无' },
+            { value: 'wedding', label: '婚礼' },
+            { value: 'vacation', label: '旅行' },
+            { value: 'competition', label: '比赛' },
+            { value: 'other', label: '其他' },
+          ],
+          evidence: 'upcomingEvent → 动机水平观测',
+        },
+        {
+          id: 'eventDate',
+          label: '事件日期',
+          kind: 'date',
+          required: false,
+          hint: '选填；用于判断目标能否在事件前达成',
+        },
+        {
+          id: 'targetAreas',
+          label: '关注部位（可多选）',
+          kind: 'multi',
+          required: false,
+          options: [
+            { value: 'belly', label: '腹部' },
+            { value: 'arms', label: '手臂' },
+            { value: 'legs', label: '腿部' },
+            { value: 'glutes', label: '臀腿' },
+            { value: 'back', label: '背部' },
+          ],
+          hint: '仅用于计划文案，不参与体重速率推断',
+        },
+      ],
+    },
   ],
   conditions: [
     { when: 'goal = maintain', then: '速率与置信带收敛为 0，仅给维持型计划' },
     { when: '|targetWeightKg - weightKg| / weightKg > 0.5', then: '拒绝：目标差过大' },
-    { when: 'goal 与目标体重方向不一致', then: '拒绝：目标语义冲突' },
+    { when: 'goal 与目标体重方向不一致', then: '提交当场拒绝，不拖到评估阶段' },
     { when: 'bmiCategory in (overweight, obese)', then: '速率先验证据上移，仍受安全限幅约束' },
+    {
+      when: 'enhanced 步骤缺失',
+      then: '证据条数减少，后验方差变大、置信带变宽，结果显式报告数据完整度',
+    },
+    { when: 'eventDate 早于预测达成日', then: '标记 notFeasible，但不篡改生理速率' },
     { when: 'weeklyRateKg 触及上限或 52 周上限', then: '记录 clamped 决策并封顶预测周数' },
   ],
+  inference: {
+    formula: BAYES_FORMULA,
+    maxEvidenceCount: 17,
+    excludedFields: ['eventDate', 'targetAreas'],
+    note:
+      '21 个采集字段经派生后最多形成 17 条带噪似然观测；bmiCategory 与 goalMagnitude 为派生观测。' +
+      'eventDate 仅用于可行性判定，targetAreas 仅用于计划文案，二者不进入速率后验，避免为了凑数硬塞进公式。',
+  },
 })

@@ -1,6 +1,5 @@
 /**
  * @file 流程定义下发用例
- * @author WorkBuddy
  */
 
 import { FlowDefinitionSchema, type FlowDefinition } from '../domain/schemas/index.js'

@@ -1,6 +1,5 @@
 /**
  * @file 顺序 SQL 迁移执行器
- * @author WorkBuddy
  */
 
 import 'dotenv/config'

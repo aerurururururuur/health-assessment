@@ -41,6 +41,7 @@ a { color: var(--forest); text-decoration: none; }
 h1 { font-family: var(--font-display); font-size: clamp(32px, 5vw, 46px); line-height: 1.25; margin: 0 0 16px; }
 .lead { font-size: 15px; line-height: 1.8; color: var(--ink-soft); margin: 0 0 28px; }
 .lead-sm { font-size: 13px; line-height: 1.7; color: var(--ink-soft); margin: 8px 0 0; }
+.completeness-note { margin: 8px 0 0; font-size: 11px; line-height: 1.6; color: var(--mint-deep); font-weight: 700; }
 .cta-row { display: flex; gap: 12px; flex-wrap: wrap; }
 .note { font-size: 12px; color: var(--ink-faint); margin: 22px 0 0; }
 .demo-links { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-faint); }
@@ -62,7 +63,7 @@ h1 { font-family: var(--font-display); font-size: clamp(32px, 5vw, 46px); line-h
 .progress-head { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; color: var(--ink-soft); margin-bottom: 10px; }
 .progress-track { height: 6px; border-radius: 99px; background: rgba(15, 61, 51, 0.1); overflow: hidden; }
 .progress-fill { height: 100%; width: 33.3%; border-radius: 99px; background: var(--mint-deep); transition: width 0.3s ease; }
-.progress-labels { display: flex; justify-content: space-between; margin-top: 8px; font-size: 11px; color: var(--ink-faint); }
+.progress-labels { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; margin-top: 8px; font-size: 11px; color: var(--ink-faint); }
 .progress-labels .current { color: var(--forest); font-weight: 700; }
 
 .form-card { max-width: 680px; margin: 0 auto; background: var(--paper); border: 1px solid var(--line); border-radius: 22px; padding: 32px 36px 26px; box-shadow: var(--shadow-md); }
@@ -70,6 +71,9 @@ h1 { font-family: var(--font-display); font-size: clamp(32px, 5vw, 46px); line-h
 .step-desc { margin: 0 0 24px; font-size: 13px; color: var(--ink-faint); }
 .field-group { margin-bottom: 22px; }
 .field-label { display: block; font-size: 13px; font-weight: 700; margin-bottom: 10px; }
+.field-label em { font-style: normal; color: var(--coral); }
+.field-label small { font-weight: 500; color: var(--ink-faint); }
+.field-hint { margin-top: 8px; font-size: 11px; color: var(--ink-faint); line-height: 1.6; }
 .choice-grid { display: grid; gap: 12px; }
 .choice-grid.two { grid-template-columns: repeat(2, 1fr); }
 .choice-grid.three { grid-template-columns: repeat(3, 1fr); }

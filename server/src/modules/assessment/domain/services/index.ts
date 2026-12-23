@@ -1,9 +1,9 @@
 /**
  * @file 领域服务 barrel
- * @author WorkBuddy
  */
 
 export { BAYES_FORMULA, collectEvidence, updatePosterior } from './bayesian-rate.js'
+export { computeCompleteness } from './data-completeness.js'
 export { FLOW_DEFINITION } from './flow-definition.js'
 export { fnv1a } from './fingerprint.js'
 export type { FingerprintFn } from './fingerprint.js'

@@ -1,6 +1,5 @@
 /**
  * @file 测评应用层 barrel
- * @author WorkBuddy
  */
 
 export * from './compute-result.usecase.js'

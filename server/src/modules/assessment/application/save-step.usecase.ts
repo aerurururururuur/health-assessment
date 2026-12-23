@@ -1,6 +1,5 @@
 /**
  * @file 分步保存用例
- * @author WorkBuddy
  */
 
 import type { TimeProvider } from '../../shared/domain/ports/index.js'
@@ -62,6 +61,8 @@ export class SaveStepUseCase {
       ...fields,
       updatedAt: now,
     })
+    // 矛盾数据在提交当场暴露，避免用户在「生成报告中」才收到 400
+    this.#deps.validator.validateCrossFields(mergedProfile)
 
     entity.applyStep(body.step, now)
     const session = await this.#deps.sessionRepository.save(entity.toSnapshot(), existing.version)

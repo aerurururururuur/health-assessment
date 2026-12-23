@@ -1,6 +1,5 @@
 /**
  * @file 分层依赖与单一真实来源守卫
- * @author WorkBuddy
  */
 
 import { readdir, readFile } from 'node:fs/promises'

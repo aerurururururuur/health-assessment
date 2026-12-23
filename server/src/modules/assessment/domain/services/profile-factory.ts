@@ -1,6 +1,5 @@
 /**
  * @file 空白测评档案工厂
- * @author WorkBuddy
  */
 
 import { AssessmentProfileSchema, type AssessmentProfile } from '../schemas/index.js'

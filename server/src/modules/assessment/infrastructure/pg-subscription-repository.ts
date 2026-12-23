@@ -1,6 +1,5 @@
 /**
  * @file 订阅仓储 PostgreSQL 实现
- * @author WorkBuddy
  */
 
 import type pg from 'pg'

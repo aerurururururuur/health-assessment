@@ -1,6 +1,5 @@
 /**
  * @file 结果仓储 PostgreSQL 实现
- * @author WorkBuddy
  *
  * 结果可复现：算法版本、输入快照、输入指纹与解释链随结果一同落库；
  * 仅当输入指纹变化时刷新既有行，使线上旧数据自动升级而不重复计算。
@@ -22,6 +21,24 @@ const LEGACY_EXPLAIN = BayesExplainSchema.parse({
   prior: { meanKgPerWeek: 0, sdKgPerWeek: 1, precision: 1 },
   evidence: [],
   posterior: { meanKgPerWeek: 0, sdKgPerWeek: 1, precision: 1, lowerBoundKgPerWeek: 0 },
+  dataCompleteness: {
+    answeredSteps: 0,
+    totalSteps: 6,
+    collectedFields: 0,
+    totalFields: 21,
+    evidenceCount: 0,
+    maxEvidenceCount: 17,
+    uncertaintyReduction: 0,
+    missingEnhancedSteps: ['lifestyle', 'nutrition', 'goalEvent'],
+    note: '算法升级前的历史结果，未记录数据完整度',
+  },
+  feasibility: {
+    eventDate: null,
+    weeksToEvent: null,
+    weeksNeeded: null,
+    feasible: null,
+    note: '算法升级前的历史结果，未做可行性判定',
+  },
   decision: {
     confidenceLevel: 0.9,
     conservativeRateKgPerWeek: 0,
@@ -46,10 +63,14 @@ function parseResult(row: pg.QueryResultRow): AssessmentResult {
     algorithmVersion: row['algorithm_version'] ?? 'legacy-v1',
     inputSnapshot: row['input_snapshot'] ?? {},
     inputHash: row['input_hash'] ?? '',
-    explain:
-      rawExplain === null || typeof rawExplain !== 'object' || Object.keys(rawExplain).length === 0
-        ? LEGACY_EXPLAIN
-        : BayesExplainSchema.parse(rawExplain),
+    explain: (() => {
+      if (rawExplain === null || typeof rawExplain !== 'object') {
+        return LEGACY_EXPLAIN
+      }
+      // 线上旧算法版本的解释链缺新字段时降级，避免 /result 直接 500
+      const parsed = BayesExplainSchema.safeParse(rawExplain)
+      return parsed.success ? parsed.data : LEGACY_EXPLAIN
+    })(),
   })
 }
 
@@ -84,6 +105,7 @@ export class PgResultRepository implements ResultRepository {
          input_hash = EXCLUDED.input_hash,
          bayes_explain = EXCLUDED.bayes_explain
        WHERE assessment_results.input_hash <> EXCLUDED.input_hash
+          OR assessment_results.algorithm_version <> EXCLUDED.algorithm_version
        RETURNING *`,
       [
         result.sessionId,

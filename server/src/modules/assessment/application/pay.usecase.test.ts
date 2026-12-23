@@ -1,6 +1,5 @@
 /**
  * @file 支付回调用例单元测试
- * @author WorkBuddy
  */
 
 import { describe, expect, it } from 'vitest'

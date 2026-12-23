@@ -1,6 +1,5 @@
 /**
  * @file 写接口统一幂等（presentation 层 HTTP 语义）
- * @author WorkBuddy
  *
  * Idempotency-Key + 请求体指纹：命中则返回首次响应，换请求体复用同一 key 显式冲突，
  * 与 /pay 的业务级 eventId 幂等互补（一个管请求重放，一个管订单结算）。

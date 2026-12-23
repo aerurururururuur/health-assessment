@@ -1,6 +1,5 @@
 /**
  * @file PostgreSQL 连接池
- * @author WorkBuddy
  */
 
 import pg from 'pg'

@@ -1,6 +1,5 @@
 /**
  * @file 配置后端测试发现范围与路径别名
- * @author WorkBuddy
  */
 
 import { defineConfig } from 'vitest/config'

@@ -1,6 +1,5 @@
 /**
  * @file 测评档案仓储端口
- * @author WorkBuddy
  */
 
 import type { AssessmentProfile } from '../schemas/index.js'

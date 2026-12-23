@@ -1,6 +1,5 @@
 /**
  * @file 统一 API 响应形状
- * @author WorkBuddy
  */
 
 import { z } from 'zod'

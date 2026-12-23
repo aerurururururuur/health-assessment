@@ -1,6 +1,5 @@
 /**
  * @file 步骤事件时间线与重放用例
- * @author WorkBuddy
  */
 
 import type { TimeProvider } from '../../shared/domain/ports/index.js'
