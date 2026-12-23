@@ -1,5 +1,7 @@
 # 健康测评系统（全栈挑战交付）
 
+[![CI](https://github.com/aerurururururuur/health-assessment/actions/workflows/ci.yml/badge.svg)](https://github.com/aerurururururuur/health-assessment/actions/workflows/ci.yml)
+
 把一次看似简单的健康测评，做成从数据库建模、分步持久化、服务端评估、订阅鉴权到幂等支付回调的完整工程闭环，并用自动化测试证明每一步都成立。
 
 - **后端**：Node.js + TypeScript + Express 5 + PostgreSQL（`pg`）+ Zod 4
@@ -228,7 +230,8 @@ expect(result.projection).toBeUndefined()
 推荐 **Neon Free（PostgreSQL）+ Render Free（Web Service）**，全程不需要信用卡、不需要买域名：
 
 1. 代码推到 GitHub 仓库。
-2. 在 [neon.tech](https://neon.tech) 创建免费 Postgres，复制带 pooler 的连接串（`?sslmode=require`）。
+2. 在 [neon.tech](https://neon.tech) 创建免费 Postgres，在控制台 **Connection Details** 复制带 `-pooler` 的连接串（`?sslmode=require`）。
+   - 控制台有时会额外给出一个连接向导（`neon login` / `neon init ... --services postgres` / `neon deploy`）。那是 Neon CLI 把连接串写进本地 `.env` 的**可选**流程；本项目用 `pg` 直连、只需要 `DATABASE_URL` 一个环境变量，部署时环境变量在 Render 面板填写即可，**不需要安装 Neon CLI，也不需要跑 `neon deploy`**。切勿把含密码的连接串提交进仓库。
 3. 在 [render.com](https://render.com) 选择 **Blueprint** 导入本仓的 `render.yaml`，`DATABASE_URL` 填入上一步连接串。
    - 构建命令已包含 `npm run build && npm run migrate && npm run seed:demo`，上线即自带两个演示会话。
    - 健康检查 `/health`，启动后得到 `https://<service>.onrender.com`。
